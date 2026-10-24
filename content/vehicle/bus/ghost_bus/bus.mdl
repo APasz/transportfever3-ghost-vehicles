@@ -1,0 +1,5 @@
+local vehicles = require "apasz_ghost_vehicles::/ghost_vehicles/vehicles.tl"
+
+function data()
+    return vehicles.make("bus")
+end

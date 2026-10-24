@@ -1,0 +1,84 @@
+# Ghost Vehicles
+
+A Transport Fever 3 remake of APasz's Ghost Train mod with ten invisible vehicles.
+
+| Vehicle | Load | Power or thrust | Empty weight |
+| --- | --- | --- | --- |
+| Locomotive | None | 500 kW / 5 kN | 1 tonne |
+| Locomotive (High Power) | None | 2,500 kW / 5 kN | 1 tonne |
+| Locomotive (High Traction) | None | 500 kW / 250 kN | 1 tonne |
+| Wagon | Freight or passengers | Unpowered | 1 tonne |
+| Bus | Passengers | 500 kW / 150 kN | 1 tonne |
+| Truck | Freight | 500 kW / 150 kN | 1 tonne |
+| Tram | Freight or passengers | 500 kW / 50 kN | 1 tonne |
+| Ship | Freight or passengers | 500 kW | 0.1 tonnes |
+| Plane | Freight or passengers | 30 kN | 5.72 tonnes |
+| Helicopter | Freight or passengers | 30 kN | 1.34 tonnes |
+
+All vehicles are available in all years, silent, pollution-free, and have zero simulation length. They use an empty named model node with no meshes, seats, cargo models, lights, or particles. The default speed profile retains the original 999 km/h limit for every mode.
+
+All three locomotives, the wagon, and the tram are reversible and opt out of Swaying Waying with `swaying_waying_none`. The locomotive variants are grouped together in the depot and retain the original mod's power and traction values. They support ordinary and electrified railway tracks; the diesel tram supports tram streets and tram tracks without requiring electrification.
+
+The ship uses small-ship infrastructure, the plane uses small-aircraft infrastructure, and the helicopter uses helipads with vertical takeoff and landing. The air vehicles retain physical ground-contact positions without visible landing gear. Mass and wing area match the shipped Ju 52 for the plane and Bell 47 for the helicopter. Both have twice their original thrust at 30 kN, with engine response shortened from 3 to 1 second for quicker acceleration. Their thrust-to-weight ratios stay below the shipped Fokker 100 and Bell 206 benchmarks respectively. Existing icons are reused; the helicopter shares the old air icon.
+
+Bus, truck and tram braking is 5 m/s², twice the stock baseline, for quicker stops. They already have 500 kW at an empty weight of 1 tonne. The ship has 500 kW at just 100 kg. Train braking remains 2.5 m/s², preserving the baseline for mixed consists; locomotive power and traction variants retain their distinct roles.
+
+Every carrying vehicle has one compartment. Buses accept only the `PASSENGERS` cargo class; trucks accept only `UNIVERSAL` freight. The wagon, tram, ship, plane, and helicopter accept either. Modded freight needs to join `UNIVERSAL`. Passenger-carrying vehicles have maximum comfort (1.0).
+
+Each carrying mode has its own capacity slider: 1, 5, 10, …, 300, defaulting to 50. Slider positions map to these capacities. Reload the save after changing settings. Revision 6 uses new capacity parameter keys to avoid misreading saved one-unit slider positions; existing saves reset capacity settings to 50. Other settings are retained. Source model resources use a temporary capacity of one item, which the load modifier replaces with the configured capacity.
+
+The economy dropdown applies to every ghost vehicle, including the locomotive variants:
+
+| Profile | Purchase | Upkeep |
+| --- | --- | --- |
+| Auto (default) | TpF3 calculation | TpF3 calculation |
+| Free | Free | Free |
+| Free upkeep | TpF3 calculation | Free |
+| Free Purchase | Free | TpF3 calculation |
+| Original | Original fixed price | Original fixed upkeep |
+
+Auto uses the game's own cost calculation after applying the chosen capacity. Original restores the previous release's fixed costs, with the same costs for all three locomotives.
+
+Speed profiles set these limits in km/h:
+
+| Profile | Locomotives | Road | Tram | Ship | Plane | Helicopter | Wagon |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Original (default) | 999 | 999 | 999 | 999 | 999 | 999 | 999 |
+| Standard | 160 | 80 | 60 | 40 | 800 | 250 | 999 |
+| Slow | 80 | 40 | 30 | 20 | 400 | 125 | 999 |
+| Fast | 320 | 160 | 120 | 80 | 999 | 500 | 999 |
+| Standard + wagon | 160 | 80 | 60 | 40 | 800 | 250 | 160 |
+
+Standard + wagon also lowers the wagon's limit, reducing its automatic costs. Other profiles leave wagons at 999 km/h so they do not restrict real trains. Actual speeds depend on routing and vehicle physics. Old saves missing this setting use Original. Reload the save after changing it.
+
+Fast loading defaults to off: loading speed 4, matching modern freight wagons. Switching it on sets loading speed to 1,000,000, making vehicle loading and unloading effectively instant. Station limits and waiting rules still apply. Older saves missing these settings use Auto economy and normal loading. Reload the save after changing either setting.
+
+## Development
+
+The `.mdl` files share the typed catalogue and builder in `content/ghost_vehicles/vehicles.tl`, loaded directly through `require`. Resource paths for the original locomotive and wagon are preserved. File types are declared in `ghost_vehicles_def.d.tl`; the game's repository `Model` type does not describe complete `.mdl` files.
+
+`content/ghost_vehicles/settings.tl` defines the economy and speed profiles, parameter controls, defaults, and strict one-based option parsing. The same definitions generate `mod.json.params`.
+
+Imports explicitly name their resource namespace. Base-game helpers use `::/` so they do not resolve inside this mod; the offline loader rejects imports with an implicit namespace.
+
+`src/mod.script.tl` compiles to the registered `content/mod.script.lua` resource. Its `runFn` clears native emission minimums and maintenance penalties only on this mod's models, after the game's score conversion, and applies capacities, speed limits, loading speeds, and economy settings. Its `postRunFn` reapplies and verifies those settings by reading the repository back rather than assuming the setter returns a success flag. Speed verification allows native float rounding. Auto sets `cost.price` and `maintenance.runningCosts` to `-1` and invokes the shipped `model_metadata_util.addCostMetadata` after applying speed and capacity. The base calculation has already run before this mod's modifier, so leaving new `-1` values unresolved would be too late. No pricing formula is duplicated.
+
+`content/ghost_vehicles/logging.lua` and `logging_def.d.tl` symlink to the shared `_logging` module. The local `logger.tl` adds the `[Ghost Vehicles]` prefix. Set `DEBUG_LOGGING_ENABLED` in `content/ghost_vehicles/logging_config.tl` to `true` for verbose settings diagnostics; it defaults to `false`. Normal startup is quiet, and invalid states raise prefixed errors.
+
+Run the offline checks with Python 3 and Lua 5.3:
+
+```sh
+python3 tools/check.py --game-dir '/home/apasz/.steam/steam/steamapps/common/Transport Fever 3'
+```
+
+After changing the vehicle catalogue, settings definitions, or `src/mod.script.tl`, add `--build`. This regenerates the Lua resource and `mod.json.params` from the shared definitions. Ordinary checks reject stale generated files or missing script resources.
+
+The checker uses the installed game's bundled Teal compiler and metadata conversion functions. It validates all ten models and locomotive variants, aircraft mass and lift against the shipped references, improved aircraft engine response and thrust-to-weight limits against the Fokker 100 and Bell 206, road/tram braking against a shipped tram, normal loading against a shipped wagon, physical gear definitions, passenger/freight roles, both script hooks, emission overrides, all 61 capacity choices, capacity resets on upgrade, all economy/speed/loading combinations, old-save defaults, native automatic pricing, repository float rounding and write verification, invalid settings, shared logging, translations, and icons. It does not run the simulation or renderer.
+
+All 13 game languages have complete UI and metadata translations. Description translations are generated from `modinfo.json` with the shared `../tools/mod_metadata.py` helpers; the footer uses `../tools/description_footer.html`. Checks enforce matching keys and languages, metadata text limits, supported HTML, and the shared footer.
+
+## In-game check
+
+The existing `staging_area/ghost_vehicles` links expose this working directory to the game. Enable **Ghost Vehicles** and buy the vehicles from their corresponding depots, shipyard, airport, or helipad.
+
+The original locomotive, wagon, plane, and helicopter have been confirmed working in-game. Revision 9 adds improved helicopter thrust and engine response plus stronger bus/truck/tram brakes. Check acceleration, takeoff, landing and complete flights with existing aircraft, including small airfields and helipads; check road/tram stopping behavior and save/reload. The offline checks cannot confirm flight stability or simulated handling. Also check the locomotive variants, all speed and economy profiles, normal versus fast loading, the default capacity of 50, independent capacity settings, zero-length behavior, and the allowed cargo for each mode.

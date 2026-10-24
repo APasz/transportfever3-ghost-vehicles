@@ -1,0 +1,85 @@
+{
+    "authors": [
+        {
+            "name": "APasz",
+            "role": "CREATOR"
+        }
+    ],
+    "description": "Ten invisible vehicles: three locomotive variants, wagon, bus, truck, tram, ship, plane and helicopter. Locomotives add 500 kW / 5 kN, 2500 kW / 5 kN or 500 kW / 250 kN without adding train length. Buses carry passengers; trucks carry freight; the other carrying vehicles accept either.\n\nAll years, zero simulation length, no noise or pollution, maximum passenger comfort. Speed profiles: Original (999 km/h, default), Standard, Slow, Fast or Standard + wagon. Wagons stay at 999 except in Standard + wagon (160). Actual speed depends on routes and vehicle physics. Capacity per mode: 1, 5, 10, …, 300 (default 50).\n\nEconomy: Auto, Free, Free upkeep, Free Purchase or Original fixed costs. Normal or fast loading. Defaults: Auto economy, normal loading. Reload the save after changing mod parameters. Small piers, airfields and helipads supported. Rail vehicles opt out of Swaying Waying.",
+    "name": "Ghost Vehicles",
+    "summary": "Invisible vehicles with capacity, speed, economy and loading options.",
+    "tags": [
+        "Locomotive",
+        "Wagon",
+        "Bus",
+        "Truck",
+        "Tram",
+        "Ship",
+        "Plane",
+        "Helicopter"
+    ],
+    "url": "",
+    "url_repo": "https://github.com/APasz/transportfever3-ghost-vehicles",
+    "localization": {
+        "de": {
+            "name": "Geisterfahrzeuge",
+            "summary": "Unsichtbare Fahrzeuge mit Kapazitäts-, Tempo-, Kosten- und Ladeoptionen.",
+            "description": "Zehn unsichtbare Fahrzeuge: drei Lokvarianten, Wagen, Bus, Lkw, Straßenbahn, Schiff, Flugzeug und Hubschrauber. Die Loks ergänzen 500 kW / 5 kN, 2500 kW / 5 kN oder 500 kW / 250 kN ohne zusätzliche Zuglänge. Busse befördern Fahrgäste, Lkw Güter; die übrigen Transportfahrzeuge beides wahlweise.\n\nIn allen Jahren verfügbar, ohne Simulationslänge, Lärm oder Abgase, mit maximalem Fahrgastkomfort. Tempoprofile: Original (999 km/h, Standardwert), Standard, Langsam, Schnell oder Standard + Wagen. Wagen bleiben bei 999, außer mit Standard + Wagen (160). Das tatsächliche Tempo hängt von Strecke und Fahrzeugphysik ab. Kapazität je Verkehrsart: 1, 5, 10, …, 300 (Standard 50).\n\nKostenprofile: Automatisch, Kostenlos, Kein Unterhalt, Kostenloser Kauf oder Ursprünglich mit festen Kosten. Normales oder schnelles Laden. Standard: automatische Kosten, normales Laden. Nach Änderungen der Mod-Parameter den Spielstand neu laden. Unterstützt kleine Anlegestellen, Flugfelder und Hubschrauberlandeplätze. Schienenfahrzeuge sind von Swaying Waying ausgenommen."
+        },
+        "es": {
+            "name": "Vehículos fantasma",
+            "summary": "Vehículos invisibles con opciones de capacidad, velocidad, costes y carga.",
+            "description": "Diez vehículos invisibles: tres variantes de locomotora, vagón, autobús, camión, tranvía, barco, avión y helicóptero. Las locomotoras añaden 500 kW / 5 kN, 2500 kW / 5 kN o 500 kW / 250 kN sin alargar el tren. Los autobuses llevan pasajeros; los camiones, mercancías; los demás vehículos de carga admiten ambos.\n\nDisponibles en todas las épocas, sin longitud de simulación, ruido ni contaminación, y con el máximo confort para los pasajeros. Perfiles de velocidad: Original (999 km/h, por defecto), Estándar, Lento, Rápido o Estándar + vagón. Los vagones mantienen 999 salvo con Estándar + vagón (160). La velocidad real depende de la ruta y la física del vehículo. Capacidad por medio: 1, 5, 10, …, 300 (50 por defecto).\n\nEconomía: Automático, Gratis, Sin mantenimiento, Compra gratuita o Original con costes fijos. Carga normal o rápida. Por defecto: costes automáticos y carga normal. Recarga la partida tras cambiar los parámetros del mod. Compatible con muelles pequeños, aeródromos y helipuertos. Los vehículos ferroviarios están excluidos de Swaying Waying."
+        },
+        "fr": {
+            "name": "Véhicules fantômes",
+            "summary": "Véhicules invisibles avec réglages de capacité, vitesse, coûts et chargement.",
+            "description": "Dix véhicules invisibles : trois variantes de locomotive, wagon, bus, camion, tramway, bateau, avion et hélicoptère. Les locomotives ajoutent 500 kW / 5 kN, 2500 kW / 5 kN ou 500 kW / 250 kN sans allonger le train. Les bus transportent des passagers, les camions des marchandises ; les autres véhicules de transport acceptent les deux.\n\nDisponibles à toutes les époques, sans longueur de simulation, bruit ni pollution, avec un confort maximal. Profils de vitesse : Original (999 km/h, par défaut), Standard, Lent, Rapide ou Standard + wagon. Les wagons restent à 999, sauf avec Standard + wagon (160). La vitesse réelle dépend du trajet et de la physique du véhicule. Capacité par mode : 1, 5, 10, …, 300 (50 par défaut).\n\nCoûts : Auto, Gratuit, Entretien gratuit, Achat gratuit ou Original avec coûts fixes. Chargement normal ou rapide. Par défaut : coûts automatiques et chargement normal. Rechargez la sauvegarde après toute modification des paramètres du mod. Petits quais, aérodromes et hélisurfaces acceptés. Les véhicules ferroviaires sont exclus de Swaying Waying."
+        },
+        "it": {
+            "name": "Veicoli fantasma",
+            "summary": "Veicoli invisibili con opzioni per capacità, velocità, costi e carico.",
+            "description": "Dieci veicoli invisibili: tre varianti di locomotiva, vagone, autobus, camion, tram, nave, aereo ed elicottero. Le locomotive aggiungono 500 kW / 5 kN, 2500 kW / 5 kN o 500 kW / 250 kN senza allungare il treno. Gli autobus trasportano passeggeri, i camion merci; gli altri veicoli con capacità di carico accettano entrambi.\n\nDisponibili in ogni epoca, senza lunghezza di simulazione, rumore o inquinamento, con comfort massimo per i passeggeri. Profili di velocità: Originale (999 km/h, predefinito), Standard, Lento, Veloce o Standard + vagone. I vagoni restano a 999, tranne con Standard + vagone (160). La velocità effettiva dipende dal percorso e dalla fisica del veicolo. Capacità per mezzo: 1, 5, 10, …, 300 (predefinita 50).\n\nCosti: Automatico, Gratis, Manutenzione gratuita, Acquisto gratuito oppure Originale con costi fissi. Carico normale o rapido. Predefiniti: costi automatici e carico normale. Ricarica la partita dopo aver modificato i parametri della mod. Supporta moli piccoli, campi di volo ed elisuperfici. I veicoli su rotaia sono esclusi da Swaying Waying."
+        },
+        "ja": {
+            "name": "ゴースト車両",
+            "summary": "透明車両の定員・積載量、速度、費用、積み下ろしを設定できます。",
+            "description": "機関車3種、客貨車、バス、トラック、路面電車、船、飛行機、ヘリコプターの透明車両10種を追加します。機関車は編成を長くせず、500 kW / 5 kN、2500 kW / 5 kN、500 kW / 250 kNを追加できます。バスは旅客専用、トラックは貨物専用。その他の積載可能な車両は旅客・貨物に対応します。\n\n全年代で利用可能。シミュレーション上の車両長はゼロで、騒音・汚染はなく、旅客の快適性は最大です。速度設定は「従来」（999 km/h、既定）、「標準」「低速」「高速」「標準＋客貨車」。客貨車は「標準＋客貨車」でのみ160に制限され、他は999を維持します。実際の速度は経路と車両の物理特性によります。交通手段ごとの定員・積載量は1, 5, 10, …, 300、既定値は50です。\n\n費用設定は「自動」「無料」「維持費無料」「購入費無料」「従来」の固定費用から選べます。積み下ろしは通常・高速を切り替え可能。既定は自動費用・通常速度です。MODパラメーター変更後はセーブを再読み込みしてください。小型桟橋、飛行場、ヘリパッドに対応。鉄道・路面電車の車両はSwaying Wayingの対象外です。"
+        },
+        "ko": {
+            "name": "유령 차량",
+            "summary": "수송량, 속도, 비용, 상하차 속도를 설정할 수 있는 투명 차량.",
+            "description": "기관차 3종, 객화차, 버스, 트럭, 트램, 선박, 비행기, 헬리콥터까지 투명 차량 10종을 추가합니다. 기관차는 열차 길이를 늘리지 않고 500 kW / 5 kN, 2500 kW / 5 kN 또는 500 kW / 250 kN을 더합니다. 버스는 승객 전용, 트럭은 화물 전용이며 나머지 적재 가능한 차량은 둘 다 수송할 수 있습니다.\n\n모든 시대에 사용 가능하며 시뮬레이션상 길이, 소음, 오염이 없고 승객 안락도는 최대입니다. 속도 프로필은 기존(999 km/h, 기본값), 표준, 느림, 빠름, 표준 + 객화차입니다. 객화차는 표준 + 객화차에서만 160으로 제한되며 나머지는 999를 유지합니다. 실제 속도는 경로와 차량 물리에 따라 달라집니다. 교통수단별 수송량: 1, 5, 10, …, 300, 기본값 50.\n\n비용 프로필은 자동, 무료, 유지비 무료, 구매비 무료, 기존 고정 비용 중에서 선택합니다. 일반 또는 빠른 상하차를 지원합니다. 기본값은 자동 비용과 일반 상하차입니다. 모드 매개변수를 바꾼 뒤 저장 파일을 다시 불러오세요. 소형 부두, 소형 비행장, 헬리패드를 지원합니다. 철도·트램 차량은 Swaying Waying 적용 대상에서 제외됩니다."
+        },
+        "nl": {
+            "name": "Spookvoertuigen",
+            "summary": "Onzichtbare voertuigen met opties voor capaciteit, snelheid, kosten en laden.",
+            "description": "Tien onzichtbare voertuigen: drie locomotiefvarianten, wagon, bus, vrachtwagen, tram, schip, vliegtuig en helikopter. Locomotieven voegen 500 kW / 5 kN, 2500 kW / 5 kN of 500 kW / 250 kN toe zonder de trein te verlengen. Bussen vervoeren reizigers, vrachtwagens goederen; de overige voertuigen met laadruimte accepteren beide.\n\nAlle jaren beschikbaar, zonder simulatielengte, geluid of vervuiling, met maximaal reizigerscomfort. Snelheidsprofielen: Oorspronkelijk (999 km/h, standaardkeuze), Standaard, Langzaam, Snel of Standaard + wagon. Wagons blijven op 999, behalve bij Standaard + wagon (160). De werkelijke snelheid hangt af van route en voertuigfysica. Capaciteit per vervoermiddel: 1, 5, 10, …, 300 (standaard 50).\n\nKostenprofielen: Automatisch, Gratis, Geen onderhoudskosten, Gratis aanschaf of Oorspronkelijk met vaste kosten. Normaal of snel laden. Standaard: automatische kosten en normaal laden. Herlaad het spelbestand na wijzigingen in de modparameters. Ondersteunt kleine aanlegplaatsen, vliegvelden en helikopterplatforms. Spoorvoertuigen zijn uitgesloten van Swaying Waying."
+        },
+        "pl": {
+            "name": "Pojazdy widma",
+            "summary": "Niewidzialne pojazdy z ustawieniami pojemności, prędkości, kosztów i załadunku.",
+            "description": "Dziesięć niewidzialnych pojazdów: trzy warianty lokomotywy, wagon, autobus, ciężarówka, tramwaj, statek, samolot i śmigłowiec. Lokomotywy dodają 500 kW / 5 kN, 2500 kW / 5 kN lub 500 kW / 250 kN bez wydłużania pociągu. Autobusy przewożą pasażerów, ciężarówki towary; pozostałe pojazdy z miejscem na ładunek obsługują oba rodzaje.\n\nDostępne we wszystkich latach, z zerową długością w symulacji, bez hałasu i zanieczyszczeń oraz z maksymalnym komfortem pasażerów. Profile prędkości: Oryginalny (999 km/h, domyślnie), Standardowy, Wolny, Szybki lub Standardowy + wagon. Wagony zachowują 999, z wyjątkiem profilu Standardowy + wagon (160). Rzeczywista prędkość zależy od trasy i fizyki pojazdu. Pojemność według rodzaju pojazdu: 1, 5, 10, …, 300 (domyślnie 50).\n\nProfile kosztów: Automatyczny, Bezpłatny, Bez kosztów utrzymania, Bezpłatny zakup lub Oryginalny ze stałymi kosztami. Zwykły lub szybki załadunek. Domyślnie: koszty automatyczne i zwykły załadunek. Po zmianie parametrów moda wczytaj zapis ponownie. Obsługuje małe przystanie, małe lotniska i lądowiska dla śmigłowców. Pojazdy szynowe są wyłączone z działania Swaying Waying."
+        },
+        "pt_BR": {
+            "name": "Veículos fantasma",
+            "summary": "Veículos invisíveis com opções de capacidade, velocidade, custos e carregamento.",
+            "description": "Dez veículos invisíveis: três variantes de locomotiva, vagão, ônibus, caminhão, bonde, navio, avião e helicóptero. As locomotivas acrescentam 500 kW / 5 kN, 2500 kW / 5 kN ou 500 kW / 250 kN sem alongar o trem. Ônibus transportam passageiros; caminhões, cargas; os demais veículos com capacidade de carga aceitam ambos.\n\nDisponíveis em todos os anos, sem comprimento na simulação, ruído ou poluição, com conforto máximo para passageiros. Perfis de velocidade: Original (999 km/h, predefinido), Padrão, Lento, Rápido ou Padrão + vagão. Vagões mantêm 999, exceto em Padrão + vagão (160). A velocidade real depende da rota e da física do veículo. Capacidade por tipo: 1, 5, 10, …, 300 (padrão 50).\n\nCustos: Automático, Grátis, Manutenção grátis, Compra grátis ou Original com custos fixos. Carregamento normal ou rápido. Padrões: custos automáticos e carregamento normal. Recarregue o jogo salvo após alterar os parâmetros do mod. Aceita píeres pequenos, aeródromos e helipontos. Veículos sobre trilhos ficam excluídos de Swaying Waying."
+        },
+        "ru": {
+            "name": "Транспорт-призрак",
+            "summary": "Невидимый транспорт с настройками вместимости, скорости, расходов и погрузки.",
+            "description": "Десять невидимых транспортных средств: три варианта локомотива, вагон, автобус, грузовик, трамвай, судно, самолёт и вертолёт. Локомотивы добавляют 500 кВт / 5 кН, 2500 кВт / 5 кН или 500 кВт / 250 кН без увеличения длины поезда. Автобусы перевозят пассажиров, грузовики — грузы; вагон, трамвай, судно, самолёт и вертолёт подходят для обоих видов перевозок.\n\nДоступны во все годы, имеют нулевую длину в симуляции, не создают шума и загрязнений, обеспечивают максимальный комфорт пассажиров. Профили скорости: Исходный (999 км/ч, по умолчанию), Стандартный, Медленный, Быстрый или Стандартный + вагон. Вагоны сохраняют 999, кроме профиля Стандартный + вагон (160). Фактическая скорость зависит от маршрута и физики транспорта. Вместимость по типам: 1, 5, 10, …, 300 (по умолчанию 50).\n\nРасходы: Авто, Бесплатно, Бесплатное содержание, Бесплатная покупка или Исходные фиксированные цены. Обычная или быстрая погрузка. По умолчанию: автоматические расходы и обычная погрузка. После изменения параметров мода загрузите сохранение заново. Поддерживаются малые причалы, аэродромы и вертолётные площадки. Рельсовый транспорт исключён из Swaying Waying."
+        },
+        "zh_CN": {
+            "name": "幽灵载具",
+            "summary": "可设置容量、速度、费用和装卸速度的隐形载具。",
+            "description": "添加10种隐形载具：3种机车，以及车厢、巴士、卡车、有轨电车、船舶、飞机和直升机。机车可增加500 kW / 5 kN、2500 kW / 5 kN或500 kW / 250 kN，而不增加列车长度。巴士仅载客，卡车仅载货，其余可装载的载具均支持客运或货运。\n\n全年代可用，模拟长度为零，无噪音、无污染，乘客舒适度最高。速度方案：原有（999 km/h，默认）、标准、慢速、快速或标准＋车厢。仅“标准＋车厢”将车厢限速为160，其他方案保持999。实际速度取决于路线和载具物理特性。每种运输方式的容量可设为1, 5, 10, …, 300，默认50。\n\n费用方案：自动、免费、免维护费、免购置费，或原有固定费用。可选择正常或快速装卸。默认采用自动费用和正常装卸。修改模组参数后需重新加载存档。支持小型码头、小型机场和直升机坪。轨道载具不受Swaying Waying影响。"
+        },
+        "zh_TW": {
+            "name": "幽靈載具",
+            "summary": "可設定容量、速度、費用與裝卸速度的隱形載具。",
+            "description": "新增10種隱形載具：3種機車，以及車廂、巴士、卡車、路面電車、船舶、飛機和直升機。機車可增加500 kW / 5 kN、2500 kW / 5 kN或500 kW / 250 kN，而不增加列車長度。巴士僅載客，卡車僅載貨，其餘可裝載的載具皆支援客運或貨運。\n\n全年代可用，模擬長度為零，無噪音、無污染，乘客舒適度最高。速度方案：原有（999 km/h，預設）、標準、低速、高速或標準＋車廂。僅「標準＋車廂」將車廂限速為160，其他方案維持999。實際速度取決於路線與載具物理特性。各運輸方式的容量可設為1, 5, 10, …, 300，預設50。\n\n費用方案：自動、免費、免維護費、免購置費，或原有固定費用。可選擇一般或快速裝卸。預設採用自動費用與一般裝卸。修改模組參數後需重新載入存檔。支援小型碼頭、小型機場與直升機坪。軌道載具不受Swaying Waying影響。"
+        }
+    }
+}
