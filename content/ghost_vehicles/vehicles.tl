@@ -2,6 +2,7 @@ local logger = ug_require "apasz_ghost_vehicles::/ghost_vehicles/logger.tl" as M
 
 local MAX_SPEED_KMH = 999
 local TOP_SPEED_MPS = MAX_SPEED_KMH / 3.6
+local SHIP_DRAG_AREA_M2 = 0.0001
 local TRAIN_BRAKE_DECELERATION_MPS2 = 2.5
 local ROAD_TRAM_BRAKE_DECELERATION_MPS2 = 5
 local specifications: {GhostVehicles.VehicleSpec} = {
@@ -227,7 +228,8 @@ local function make(kind: GhostVehicles.VehicleKind): GhostVehicles.ModelFile
         }
     elseif spec.carrier == "WATER" then
         metadata.waterVehicle = {
-            area = 1, availPower = 500000, maxRpm = 20, topSpeed = TOP_SPEED_MPS,
+            -- A positive, near-zero hull area gives the 500 kW engine headroom at 999 km/h.
+            area = SHIP_DRAG_AREA_M2, availPower = 500000, maxRpm = 20, topSpeed = TOP_SPEED_MPS,
             weightEmpty = 100, weightMaxPayload = 0,
             -- No hull geometry or spume is rendered for a ghost ship.
             waterLine = {},

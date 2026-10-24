@@ -76,6 +76,7 @@ def main() -> None:
             ("helicopter", "helicopter", "bell_47"),
             ("helicopter_performance", "helicopter", "bell_206_l_long_ranger"),
             ("tram", "tram", "caf_urbos3"),
+            ("ship", "ship", "oita_hovercraft"),
             ("waggon", "waggon", "liquid_3_uglx"),
         ):
             with ZipFile(args.game_dir / f"base/content/vehicle/{kind}/{model}.zip") as archive:

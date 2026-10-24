@@ -71,6 +71,18 @@ local function movement(model)
     return assert(model.metadata.landVehicle or model.metadata.waterVehicle or model.metadata.airVehicle)
 end
 
+local function shipThrustMargin(water)
+    for _, field in ipairs({ "area", "availPower", "topSpeed" }) do
+        assert(type(water[field]) == "number" and water[field] > 0 and water[field] < math.huge,
+            "Ship " .. field .. " must be finite and positive")
+    end
+    -- Installed ModelDataVerify compares min(0.2*P, P/v) against 100*A*v².
+    -- TransportFever3 build ID 8c1b3dacfdb1f4c8fa0d0038a47ff83e1ad87eca, 0x19969f9–0x1996a42.
+    local thrust = math.min(water.availPower * 0.2, water.availPower / water.topSpeed)
+    local drag = 100 * water.area * water.topSpeed ^ 2
+    return thrust / drag
+end
+
 local expectedCarriers = {
     locomotive = "RAIL", locomotive_power = "RAIL", locomotive_tractive = "RAIL",
     wagon = "RAIL", bus = "ROAD", truck = "ROAD",
@@ -94,6 +106,8 @@ local aircraftPerformanceReferences = {
     helicopter = referenceMetadata("helicopter_performance").airVehicle,
 }
 local landReference = referenceMetadata("tram").landVehicle
+assert(shipThrustMargin(referenceMetadata("ship").waterVehicle) >= 1,
+    "The shipped hovercraft must pass the native ship power comparison")
 assert(vehicles.NORMAL_LOAD_SPEED == referenceMetadata("waggon").transportVehicle.loadSpeed)
 local models, specs, ids, stored = {}, {}, {}, {}
 for id, spec in ipairs(vehicles.catalog) do
@@ -156,6 +170,10 @@ for id, spec in ipairs(vehicles.catalog) do
     assert((metadata.waterVehicle ~= nil) == (spec.carrier == "WATER"))
     assert((metadata.airVehicle ~= nil) == (spec.carrier == "AIR"))
     assert(metadata.transportVehicle.loadSpeed == vehicles.NORMAL_LOAD_SPEED)
+    if metadata.waterVehicle then
+        assert(shipThrustMargin(metadata.waterVehicle) >= 2,
+            "Ghost ship needs at least twice the thrust required to overcome drag at top speed")
+    end
     if metadata.landVehicle then
         local land = metadata.landVehicle
         if spec.carrier == "RAIL" then
@@ -350,6 +368,10 @@ local function assertEconomyAndLoading(params)
             or profile.upkeep == "original" and spec.runningCosts or expected.metadata.maintenance.runningCosts
         assert(model.metadata.cost.price == expectedPrice, "Wrong purchase cost for " .. spec.kind)
         assert(model.metadata.maintenance.runningCosts == expectedUpkeep, "Wrong upkeep for " .. spec.kind)
+        if model.metadata.waterVehicle then
+            assert(shipThrustMargin(model.metadata.waterVehicle) >= 2,
+                "Ghost ship must retain drag headroom with speed profile " .. speedProfile.mode)
+        end
         local requested = nativeCostRequests[modId .. "::" .. spec.modelPath]
         assert(requested.price == (profile.purchase == "auto" and -1 or profile.purchase == "free" and 0 or spec.price))
         assert(requested.upkeep == (profile.upkeep == "auto" and -1 or profile.upkeep == "free" and 0 or spec.runningCosts))
@@ -498,6 +520,6 @@ assert(#logEntries == #vehicles.catalog)
 for _, entry in ipairs(logEntries) do
     assert(entry.level == "verbose" and entry.message:find("[Ghost Vehicles] Applied ghost ", 1, true) == 1)
 end
-print("Ten vehicle models, locomotive variants, native metadata conversions, aircraft response and lift, road/tram braking, cargo roles, landing gear, and rail sway opt-outs: OK")
+print("Ten vehicle models, locomotive variants, native metadata conversions, aircraft response and lift, road/tram braking, ship drag headroom, cargo roles, landing gear, and rail sway opt-outs: OK")
 print("All 61 choices on seven independent capacity sliders, upgrade resets, write verification, failure handling, and shared logging: OK")
 print("Five economy profiles, five speed profiles, both loading modes, native automatic costs, float writes, and invalid options: OK")
