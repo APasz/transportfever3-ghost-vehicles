@@ -27,8 +27,8 @@ local speed: GhostVehicleSettings.Parameter = {
 for _, profile in ipairs(speedProfiles) do table.insert(speed.values, profile.name) end
 local standardLimits: {GhostVehicles.Carrier: number} = { RAIL = 160, ROAD = 80, TRAM = 60, WATER = 40 }
 local function topSpeed(spec: GhostVehicles.VehicleSpec, profile: GhostVehicleSettings.SpeedProfile): number
-    -- A capacity-only wagon must not impose a lower speed on an otherwise real train.
-    if profile.mode == "original" or (spec.kind == "wagon" and not profile.limitWagon) then
+    -- A capacity-only wagon must not impose a lower speed on an otherwise real train/tram.
+    if profile.mode == "original" or (vehicles.isWagon(spec) and not profile.limitWagon) then
         return vehicles.MAX_SPEED_KMH / 3.6
     end
     local limit: number

@@ -86,7 +86,8 @@ end
 local expectedCarriers = {
     locomotive = "RAIL", locomotive_power = "RAIL", locomotive_tractive = "RAIL",
     wagon = "RAIL", bus = "ROAD", truck = "ROAD",
-    tram = "TRAM", ship = "WATER", plane = "AIR", helicopter = "AIR",
+    tram = "TRAM", tram_locomotive = "TRAM", tram_wagon = "TRAM",
+    ship = "WATER", plane = "AIR", helicopter = "AIR",
 }
 local expectedModes = {
     bus = "BUS", truck = "TRUCK", tram = "TRAM", ship = "SMALL_SHIP",
@@ -122,8 +123,11 @@ for id, spec in ipairs(vehicles.catalog) do
     for field, reference in pairs(model.metadata.description) do
         if field:match("^icon") then
             local directory = path:match("^(.*)/[^/]+$")
-            local file = io.open(directory .. "/" .. reference, "rb")
-                or io.open(directory .. "/" .. reference:gsub("%.tga$", "@2x.tga"), "rb")
+            assert(not reference:find("..", 1, true), "Parent-directory resource references are unsupported")
+            local iconPath = reference:sub(1, 1) == "/" and modRoot .. "/content" .. reference
+                or directory .. "/" .. reference
+            local file = io.open(iconPath, "rb")
+                or io.open(iconPath:gsub("%.tga$", "@2x.tga"), "rb")
             assert(file, "Missing icon: " .. reference)
             file:close()
         end
@@ -233,17 +237,44 @@ for id, spec in ipairs(vehicles.catalog) do
     models[spec.kind], specs[spec.kind] = model, spec
     ids[modId .. "::" .. spec.modelPath], stored[id] = id, copy(model)
 end
-assert(#vehicles.catalog == 10)
+assert(#vehicles.catalog == 12)
 for kind in pairs(expectedCarriers) do assert(models[kind], "Missing requested mode: " .. kind) end
-assert(#models.wagon.metadata.landVehicle.engines == 0)
-assert(#models.wagon.metadata.transportVehicle.engineTransportModes == 0)
+for tramKind, trainKind in pairs({ tram_locomotive = "locomotive", tram_wagon = "wagon" }) do
+    for field, reference in pairs(models[trainKind].metadata.description) do
+        if field:match("^icon") then
+            assert(models[tramKind].metadata.description[field] == reference,
+                tramKind .. " must share " .. trainKind .. " icons")
+        end
+    end
+end
+for _, kind in ipairs({ "wagon", "tram_wagon" }) do
+    assert(#models[kind].metadata.landVehicle.engines == 0, kind .. " must be unpowered")
+    assert(#models[kind].metadata.transportVehicle.engineTransportModes == 0,
+        kind .. " must not provide powered transport modes")
+end
 local basicEngine = models.locomotive.metadata.landVehicle.engines[1]
 local powerEngine = models.locomotive_power.metadata.landVehicle.engines[1]
 local tractionEngine = models.locomotive_tractive.metadata.landVehicle.engines[1]
 assert(powerEngine.power == basicEngine.power * 5 and powerEngine.tractiveEffort == basicEngine.tractiveEffort)
 assert(tractionEngine.power == basicEngine.power and tractionEngine.tractiveEffort == basicEngine.tractiveEffort * 50)
-assert(models.tram.metadata.landVehicle.engines[1].type == "DIESEL")
-assert(#models.tram.metadata.transportVehicle.transportModes == 4)
+for _, kind in ipairs({ "tram", "tram_locomotive", "tram_wagon" }) do
+    local transport = models[kind].metadata.transportVehicle
+    assert(#transport.transportModes == 4)
+    for index, mode in ipairs({ "TRAM", "ELECTRIC_TRAM", "TRAM_TRACK", "ELECTRIC_TRAM_TRACK" }) do
+        assert(transport.transportModes[index] == mode, kind .. " must roll on all tram infrastructure")
+        if kind ~= "tram_wagon" then
+            assert(#transport.engineTransportModes == 4 and transport.engineTransportModes[index] == mode)
+        end
+    end
+    if kind ~= "tram_wagon" then
+        local engine = models[kind].metadata.landVehicle.engines[1]
+        assert(engine.type == "DIESEL" and engine.power == 500 and engine.tractiveEffort == 50)
+    end
+end
+assert(#models.tram_locomotive.metadata.transportVehicle.compartments == 0,
+    "Tram locomotive must add power without capacity")
+assert(specs.tram_wagon.capacityKey ~= specs.tram.capacityKey,
+    "Tram wagon capacity must be independent of the powered tram")
 assert(#models.ship.metadata.waterVehicle.waterLine == 0)
 local independentPlane = vehicles.make("plane")
 independentPlane.metadata.airVehicle.axles[1].position[1] = -99
@@ -252,6 +283,7 @@ local validKind, kindFailure = pcall(vehicles.make, "hovercraft")
 assert(not validKind and kindFailure:find("[Ghost Vehicles] ERROR: Unknown ghost vehicle kind", 1, true))
 
 local missingKind, rejectedKind, rejectedSpeedKind, setterResult = nil, nil, nil, nil
+local invalidSpeedWrite = nil
 local writes = {}
 environment.api = { res = { modelRep = {
     find = function(name)
@@ -268,6 +300,9 @@ environment.api = { res = { modelRep = {
             local updated = copy(model)
             if kind == rejectedSpeedKind then movement(updated).topSpeed = movement(stored[id]).topSpeed end
             movement(updated).topSpeed = string.unpack("f", string.pack("f", movement(updated).topSpeed))
+            if invalidSpeedWrite ~= nil and kind == "locomotive" then
+                movement(updated).topSpeed = invalidSpeedWrite.value
+            end
             stored[id] = updated
         end
         return setterResult
@@ -333,13 +368,16 @@ assert(#writes == #vehicles.catalog, "Every model needs economy and loading sett
 local defaults = settings.parse({})
 assert(defaults.economy.mode == "auto" and defaults.speed.mode == "original" and defaults.fastLoading == false)
 
-local speedKinds = { "locomotive", "bus", "truck", "tram", "ship", "plane", "helicopter", "wagon" }
+local speedKinds = {
+    "locomotive", "bus", "truck", "tram", "ship", "plane", "helicopter", "wagon",
+    "tram_locomotive", "tram_wagon",
+}
 local expectedSpeeds = {
-    original = { 999, 999, 999, 999, 999, 999, 999, 999 },
-    standard = { 160, 80, 80, 60, 40, 800, 250, 999 },
-    slow = { 80, 40, 40, 30, 20, 400, 125, 999 },
-    fast = { 320, 160, 160, 120, 80, 999, 500, 999 },
-    standard_wagon = { 160, 80, 80, 60, 40, 800, 250, 160 },
+    original = { 999, 999, 999, 999, 999, 999, 999, 999, 999, 999 },
+    standard = { 160, 80, 80, 60, 40, 800, 250, 999, 60, 999 },
+    slow = { 80, 40, 40, 30, 20, 400, 125, 999, 30, 999 },
+    fast = { 320, 160, 160, 120, 80, 999, 500, 999, 120, 999 },
+    standard_wagon = { 160, 80, 80, 60, 40, 800, 250, 160, 60, 60 },
 }
 
 local function assertEconomyAndLoading(params)
@@ -416,13 +454,17 @@ local smallBusPrice = stored[ids[modId .. "::" .. specs.bus.modelPath]].metadata
 configure({ busCapacity = 100 })
 local largeBusPrice = stored[ids[modId .. "::" .. specs.bus.modelPath]].metadata.cost.price
 assert(largeBusPrice > smallBusPrice, "Auto pricing must increase with selected capacity")
-local wagonId = ids[modId .. "::" .. specs.wagon.modelPath]
-configure({ speedProfile = 1 })
-local originalWagonPrice = stored[wagonId].metadata.cost.price
-configure({ speedProfile = 2 })
-assert(stored[wagonId].metadata.cost.price == originalWagonPrice, "Standard must leave wagon speed and pricing unchanged")
-configure({ speedProfile = 5 })
-assert(stored[wagonId].metadata.cost.price < originalWagonPrice, "Limiting the wagon must reduce its automatic price")
+for _, kind in ipairs({ "wagon", "tram_wagon" }) do
+    local wagonId = ids[modId .. "::" .. specs[kind].modelPath]
+    configure({ speedProfile = 1 })
+    local originalWagonPrice = stored[wagonId].metadata.cost.price
+    configure({ speedProfile = 2 })
+    assert(stored[wagonId].metadata.cost.price == originalWagonPrice,
+        "Standard must leave " .. kind .. " speed and pricing unchanged")
+    configure({ speedProfile = 5 })
+    assert(stored[wagonId].metadata.cost.price < originalWagonPrice,
+        "Limiting " .. kind .. " must reduce its automatic price")
+end
 assert(vehicles.FAST_LOAD_SPEED >= vehicles.NORMAL_LOAD_SPEED * 1000, "Fast loading must make full loads negligible")
 for _, key in ipairs({ "economyProfile", "speedProfile", "fastLoading" }) do
     local options = key == "economyProfile" and #settings.economyProfiles
@@ -439,7 +481,7 @@ postRun({}, {}, { [modId] = { wagonCapacity = 37, busCapacity = 300, economyProf
 assertCapacities({})
 assertEconomyAndLoading({ economyProfile = 2, speedProfile = 3, fastLoading = 2 })
 local independent = { wagonCapacity = 15, busCapacity = 25, truckCapacity = 30,
-    tramCapacity = 45, shipCapacity = 65, planeCapacity = 90, helicopterCapacity = 115 }
+    tramCapacity = 45, tramWagonCapacity = 55, shipCapacity = 65, planeCapacity = 90, helicopterCapacity = 115 }
 configure(independent)
 assertCapacities(independent)
 for index = 1, 61 do
@@ -489,6 +531,17 @@ local speedApplied, speedFailure = pcall(configure, { speedProfile = 2 })
 assert(not speedApplied and speedFailure:find("Failed to apply locomotive top speed", 1, true))
 rejectedSpeedKind = nil
 for _, case in ipairs({
+    { value = "277.5" }, { value = false }, {},
+    { value = 0/0 }, { value = math.huge }, { value = -math.huge },
+}) do
+    configure({})
+    invalidSpeedWrite = case
+    local success, message = pcall(configure, {})
+    assert(not success and message:find("Failed to apply locomotive top speed", 1, true),
+        "Invalid repository values must fail with a clear field-specific error")
+    invalidSpeedWrite = nil
+end
+for _, case in ipairs({
     { params = { economyProfile = 2 }, field = "purchase cost" },
     { params = { economyProfile = 3 }, field = "upkeep" },
     { params = { fastLoading = 2 }, field = "loading speed" },
@@ -520,6 +573,6 @@ assert(#logEntries == #vehicles.catalog)
 for _, entry in ipairs(logEntries) do
     assert(entry.level == "verbose" and entry.message:find("[Ghost Vehicles] Applied ghost ", 1, true) == 1)
 end
-print("Ten vehicle models, locomotive variants, native metadata conversions, aircraft response and lift, road/tram braking, ship drag headroom, cargo roles, landing gear, and rail sway opt-outs: OK")
-print("All 61 choices on seven independent capacity sliders, upgrade resets, write verification, failure handling, and shared logging: OK")
+print("Twelve vehicle models, locomotive variants, tram locomotive/wagon roles, native metadata conversions, aircraft response and lift, road/tram braking, ship drag headroom, cargo roles, landing gear, and rail sway opt-outs: OK")
+print("All 61 choices on eight independent capacity sliders, upgrade resets, write verification, failure handling, and shared logging: OK")
 print("Five economy profiles, five speed profiles, both loading modes, native automatic costs, float writes, and invalid options: OK")

@@ -39,6 +39,40 @@ def check_localization(mod_root: Path, game_root: Path) -> None:
     print(f"Localisation: {languages} languages, {keys} UI strings each; metadata, HTML and shared footer: OK")
 
 
+def check_icons(mod_root: Path) -> None:
+    sizes: dict[str, int] = {
+        "_store.tga": 112,
+        "_icon_small@2x.tga": 112,
+        "_icon_small_cblend@2x.tga": 112,
+        "_icon20@2x.tga": 40,
+        "_icon20_cblend@2x.tga": 40,
+    }
+    icons = sorted((mod_root / "content/vehicle").rglob("*.tga"))
+    for icon in icons:
+        size = next((size for suffix, size in sizes.items() if icon.name.endswith(suffix)), None)
+        assert size is not None, f"Unexpected vehicle icon name: {icon}"
+        data = icon.read_bytes()
+        assert len(data) >= 18, f"Truncated TGA header: {icon}"
+        width, height, depth = struct.unpack_from("<HHB", data, 12)
+        is_mask = "_cblend" in icon.name
+        assert (width, height, depth) == (size, size, 8 if is_mask else 32), (
+            f"Wrong icon dimensions or pixel depth: {icon}"
+        )
+        assert data[1] == 0 and data[2] in ((3, 11) if is_mask else (2, 10)), (
+            f"Expected a grayscale mask or RGBA icon: {icon}"
+        )
+        assert data[17] & 0x0F == (0 if is_mask else 8), f"Wrong icon alpha depth: {icon}"
+        if is_mask:
+            assert icon.with_name(icon.name.replace("_cblend", "")).is_file(), f"Orphan icon mask: {icon}"
+        if data[2] in (2, 3):
+            pixel_start = 18 + data[0]
+            pixel_end = pixel_start + width * height * (depth // 8)
+            assert len(data) >= pixel_end, f"Truncated TGA pixels: {icon}"
+            if is_mask:
+                assert not any(data[pixel_start:pixel_end]), f"Icon mask must preserve artwork colours: {icon}"
+    print(f"Vehicle icons: {len(icons)} sizes, formats, payloads, and colour masks: OK")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game-dir", type=Path, required=True)
@@ -59,11 +93,7 @@ def main() -> None:
         assert all(type(value) is float for value in definition.get("numbers", [])), (
             "Mod parameter numbers must be JSON doubles (for example, 50.0)"
         )
-    for mask in (mod_root / "content").rglob("*_cblend@2x.tga"):
-        icon = mask.with_name(mask.name.replace("_cblend", ""))
-        icon_width, icon_height, _ = struct.unpack_from("<HHB", icon.read_bytes(), 12)
-        width, height, depth = struct.unpack_from("<HHB", mask.read_bytes(), 12)
-        assert (width, height, depth) == (icon_width, icon_height, 8)
+    check_icons(mod_root)
 
     with tempfile.TemporaryDirectory(prefix="ghost-vehicles-check-") as directory:
         temporary_root = Path(directory)
@@ -109,7 +139,7 @@ def main() -> None:
         assert resource.startswith(prefix)
         script_path = mod_root / "content" / (resource.removeprefix(prefix) + ".lua")
         assert script_path.is_file(), f"Missing native Lua script resource: {script_path}"
-    print("Manifest, translations, icon masks, and shared logger symlinks: OK")
+    print("Manifest, translations, and shared logger symlinks: OK")
 
 
 if __name__ == "__main__":

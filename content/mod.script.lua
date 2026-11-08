@@ -4,6 +4,13 @@ local logger = ug_require("apasz_ghost_vehicles::/ghost_vehicles/logger.tl")
 local nativeMetadata = ug_require("::/base/model_metadata_util.lua")
 
 
+
+
+
+
+
+
+
 local SPEED_WRITE_TOLERANCE_MPS = 0.00001
 
 
@@ -43,7 +50,9 @@ local function costValue(basis, original)
    return logger.fail("Unknown cost basis: " .. tostring(basis))
 end
 
-local function configureModel(model, spec, config)
+local function configureModel(
+   name, model, spec, config)
+
    movement(model).topSpeed = settings.topSpeed(spec, config.speed)
    if spec.capacityKey ~= nil then
       cargoEntry(model, spec.kind).capacity = config.capacities[spec.capacityKey] * vehicles.CAPACITY_SCALE
@@ -57,13 +66,13 @@ local function configureModel(model, spec, config)
    maintenance.runningCosts = costValue(config.economy.upkeep, spec.runningCosts)
    maintenance.runningCostScale = config.economy.upkeep == "original" and 0.1 or 1
 
-   nativeMetadata.addCostMetadata(getCurrentModId() .. "::" .. spec.modelPath, model)
+   nativeMetadata.addCostMetadata(name, model)
 end
 
 local function verifyValue(
    kind, field, expected, actual, tolerance)
 
-   if actual ~= actual or math.abs(actual - expected) > tolerance then
+   if type(actual) ~= "number" or actual ~= actual or math.abs(actual - expected) > tolerance then
       logger.fail(string.format("Failed to apply %s %s: expected %s, read back %s",
       kind, field, tostring(expected), tostring(actual)))
    end
@@ -74,7 +83,7 @@ local function applyConfiguration(spec, config)
    local id = api.res.modelRep.find(name)
    if id == -1 then logger.fail("Vehicle model was not loaded: " .. name) end
    local model = api.res.modelRep.getAsTable(id)
-   configureModel(model, spec, config)
+   configureModel(name, model, spec, config)
 
    api.res.modelRep.setAsTable(id, model)
    local written = api.res.modelRep.getAsTable(id)
@@ -106,7 +115,7 @@ function data()
             if spec ~= nil then
 
                model.metadata["emissions"] = vehicles.zeroEmissions()
-               configureModel(model, spec, config)
+               configureModel(name, model, spec, config)
             end
             return model
          end)

@@ -5,6 +5,11 @@ local TOP_SPEED_MPS = MAX_SPEED_KMH / 3.6
 local SHIP_DRAG_AREA_M2 = 0.0001
 local TRAIN_BRAKE_DECELERATION_MPS2 = 2.5
 local ROAD_TRAM_BRAKE_DECELERATION_MPS2 = 5
+local LOCOMOTIVE_ICON_BASE = "/vehicle/train/ghost_locomotive/icons/locomotive"
+local WAGON_ICON_BASE = "/vehicle/waggon/ghost_wagon/icons/wagon"
+local TRAM_TRANSPORT_MODES: {GhostVehicles.TransportMode} = {
+    "TRAM", "ELECTRIC_TRAM", "TRAM_TRACK", "ELECTRIC_TRAM_TRACK",
+}
 local specifications: {GhostVehicles.VehicleSpec} = {
     {
         kind = "locomotive",
@@ -13,6 +18,7 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         modelPath = "/vehicle/train/ghost_locomotive/locomotive.mdl",
         carrier = "RAIL", transportModes = { "TRAIN", "ELECTRIC_TRAIN" },
         price = 250000, runningCosts = 12500, power = 500, tractiveEffort = 5,
+        iconBase = LOCOMOTIVE_ICON_BASE,
     },
     {
         kind = "locomotive_power",
@@ -40,6 +46,7 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         carrier = "RAIL", transportModes = { "TRAIN", "ELECTRIC_TRAIN" },
         price = 200000, runningCosts = 7500, power = 0, tractiveEffort = 0,
         capacityKey = "wagonCapacity",
+        iconBase = WAGON_ICON_BASE,
     },
     {
         kind = "bus",
@@ -65,9 +72,29 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         description = "APASZ_GHOST_TRAM_DESCRIPTION",
         modelPath = "/vehicle/tram/ghost_tram/tram.mdl",
         carrier = "TRAM",
-        transportModes = { "TRAM", "ELECTRIC_TRAM", "TRAM_TRACK", "ELECTRIC_TRAM_TRACK" },
+        transportModes = TRAM_TRANSPORT_MODES,
         price = 25000, runningCosts = 5000, power = 500, tractiveEffort = 50,
         capacityKey = "tramCapacity",
+    },
+    {
+        kind = "tram_locomotive",
+        name = "APASZ_GHOST_TRAM_LOCOMOTIVE_NAME",
+        description = "APASZ_GHOST_TRAM_LOCOMOTIVE_DESCRIPTION",
+        modelPath = "/vehicle/tram/ghost_tram/locomotive.mdl",
+        carrier = "TRAM",
+        transportModes = TRAM_TRANSPORT_MODES,
+        price = 25000, runningCosts = 5000, power = 500, tractiveEffort = 50,
+        iconBase = LOCOMOTIVE_ICON_BASE,
+    },
+    {
+        kind = "tram_wagon",
+        name = "APASZ_GHOST_TRAM_WAGON_NAME",
+        description = "APASZ_GHOST_TRAM_WAGON_DESCRIPTION",
+        modelPath = "/vehicle/tram/ghost_tram/wagon.mdl",
+        carrier = "TRAM",
+        transportModes = TRAM_TRANSPORT_MODES,
+        price = 25000, runningCosts = 5000, power = 0, tractiveEffort = 0,
+        capacityKey = "tramWagonCapacity", iconBase = WAGON_ICON_BASE,
     },
     {
         kind = "ship",
@@ -166,6 +193,10 @@ local function zeroEmissions(): GhostVehicles.Emissions
     return { noise = zeroEmission(), pollution = zeroEmission() }
 end
 
+local function isWagon(spec: GhostVehicles.VehicleSpec): boolean
+    return (spec.carrier == "RAIL" or spec.carrier == "TRAM") and spec.power == 0
+end
+
 local function make(kind: GhostVehicles.VehicleKind): GhostVehicles.ModelFile
     local spec = byKind[kind]
     if spec == nil then
@@ -174,20 +205,21 @@ local function make(kind: GhostVehicles.VehicleKind): GhostVehicles.ModelFile
     local isRail = spec.carrier == "RAIL" or spec.carrier == "TRAM"
     local engineModes: {GhostVehicles.TransportMode} = {}
     local capacity: {ModelMetadata.TransportVehicle.Compartment} = {}
-    if spec.kind ~= "wagon" then
+    if not isWagon(spec) then
         for _, mode in ipairs(spec.transportModes) do engineModes[#engineModes + 1] = mode end
     end
     if spec.capacityKey ~= nil then capacity = compartments(kind) end
 
+    local iconBase = spec.iconBase or "icons/" .. kind
     local metadata: GhostVehicles.Metadata = {
         availability = { yearFrom = 0, yearTo = 0 },
         description = {
             name = _(spec.name), description = _(spec.description),
-            iconSmall = "icons/" .. kind .. "_icon_small.tga",
-            iconSmallCblend = "icons/" .. kind .. "_icon_small_cblend.tga",
-            icon20 = "icons/" .. kind .. "_icon20.tga",
-            icon20cblend = "icons/" .. kind .. "_icon20_cblend.tga",
-            icon3d = "icons/" .. kind .. "_store.tga",
+            iconSmall = iconBase .. "_icon_small.tga",
+            iconSmallCblend = iconBase .. "_icon_small_cblend.tga",
+            icon20 = iconBase .. "_icon20.tga",
+            icon20cblend = iconBase .. "_icon20_cblend.tga",
+            icon3d = iconBase .. "_store.tga",
         },
         cost = { price = spec.price },
         emissions = zeroEmissions(),
@@ -263,5 +295,6 @@ local function make(kind: GhostVehicles.VehicleKind): GhostVehicles.ModelFile
 end
 
 vehicles.make = make
+vehicles.isWagon = isWagon
 vehicles.zeroEmissions = zeroEmissions
 return vehicles

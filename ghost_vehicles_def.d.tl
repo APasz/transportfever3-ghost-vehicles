@@ -9,6 +9,8 @@ global record GhostVehicles
         "bus"
         "truck"
         "tram"
+        "tram_locomotive"
+        "tram_wagon"
         "ship"
         "plane"
         "helicopter"
@@ -41,6 +43,7 @@ global record GhostVehicles
         "busCapacity"
         "truckCapacity"
         "tramCapacity"
+        "tramWagonCapacity"
         "shipCapacity"
         "planeCapacity"
         "helicopterCapacity"
@@ -59,6 +62,7 @@ global record GhostVehicles
         tractiveEffort: number
         capacityKey: CapacityKey | nil
         groupFileName: string | nil
+        iconBase: string | nil
     end
 
     enum EngineType
@@ -217,6 +221,7 @@ global record GhostVehicles
     NORMAL_LOAD_SPEED: number
     FAST_LOAD_SPEED: number
     catalog: {VehicleSpec}
+    isWagon: function(spec: VehicleSpec): boolean
     zeroEmissions: function(): Emissions
     make: function(kind: VehicleKind): ModelFile
 end

@@ -4,6 +4,13 @@ local logger = ug_require "apasz_ghost_vehicles::/ghost_vehicles/logger.tl" as M
 local nativeMetadata = ug_require "::/base/model_metadata_util.lua" as ModelMetadataUtil
 
 local type AllModParams = {string: {string: number}}
+local type ScriptHook = function(table, {string: string}, AllModParams)
+
+local record ModScript
+    runFn: ScriptHook
+    postRunFn: ScriptHook
+end
+
 local SPEED_WRITE_TOLERANCE_MPS = 0.00001
 
 local record MovementMetadata
@@ -43,7 +50,9 @@ local function costValue(basis: GhostVehicleSettings.CostBasis, original: intege
     return logger.fail("Unknown cost basis: " .. tostring(basis))
 end
 
-local function configureModel(model: Model, spec: GhostVehicles.VehicleSpec, config: GhostVehicleSettings.Config)
+local function configureModel(
+    name: string, model: Model, spec: GhostVehicles.VehicleSpec, config: GhostVehicleSettings.Config
+)
     movement(model).topSpeed = settings.topSpeed(spec, config.speed)
     if spec.capacityKey ~= nil then
         cargoEntry(model, spec.kind).capacity = config.capacities[spec.capacityKey] * vehicles.CAPACITY_SCALE
@@ -57,13 +66,13 @@ local function configureModel(model: Model, spec: GhostVehicles.VehicleSpec, con
     maintenance.runningCosts = costValue(config.economy.upkeep, spec.runningCosts)
     maintenance.runningCostScale = config.economy.upkeep == "original" and 0.1 or 1
     -- The base modifier already ran; recalculate its -1 fields using the selected speed and capacity.
-    nativeMetadata.addCostMetadata(getCurrentModId() .. "::" .. spec.modelPath, model as table)
+    nativeMetadata.addCostMetadata(name, model as table)
 end
 
 local function verifyValue(
     kind: GhostVehicles.VehicleKind, field: string, expected: number, actual: number, tolerance: number
 )
-    if actual ~= actual or math.abs(actual - expected) > tolerance then
+    if type(actual) ~= "number" or actual ~= actual or math.abs(actual - expected) > tolerance then
         logger.fail(string.format("Failed to apply %s %s: expected %s, read back %s",
             kind, field, tostring(expected), tostring(actual)))
     end
@@ -74,7 +83,7 @@ local function applyConfiguration(spec: GhostVehicles.VehicleSpec, config: Ghost
     local id = api.res.modelRep.find(name)
     if id == -1 then logger.fail("Vehicle model was not loaded: " .. name) end
     local model = api.res.modelRep.getAsTable(id)
-    configureModel(model, spec, config)
+    configureModel(name, model, spec, config)
     -- Verify the stored model; this setter does not reliably return a success flag.
     api.res.modelRep.setAsTable(id, model)
     local written = api.res.modelRep.getAsTable(id)
@@ -93,7 +102,7 @@ local function applyConfiguration(spec: GhostVehicles.VehicleSpec, config: Ghost
         spec.kind, config.economy.mode, config.speed.mode, tostring(config.fastLoading)))
 end
 
-function data(): any
+function data(): ModScript
     return {
         runFn = function(_captureParams: table, _configDict: {string: string}, allModParams: AllModParams)
             local config = configuration(allModParams)
@@ -106,7 +115,7 @@ function data(): any
                 if spec ~= nil then
                     -- Run after native score conversion to remove aircraft minimums and wear penalties.
                     model.metadata["emissions"] = vehicles.zeroEmissions()
-                    configureModel(model, spec, config)
+                    configureModel(name, model, spec, config)
                 end
                 return model
             end)
