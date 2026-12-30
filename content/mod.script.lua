@@ -1,46 +1,63 @@
-local ipairs = _tl_compat and _tl_compat.ipairs or ipairs; local math = _tl_compat and _tl_compat.math or math; local string = _tl_compat and _tl_compat.string or string; local vehicles = ug_require("apasz_ghost_vehicles::/ghost_vehicles/vehicles.tl")
+local vehicles = ug_require("apasz_ghost_vehicles::/ghost_vehicles/vehicles.tl")
 local settings = ug_require("apasz_ghost_vehicles::/ghost_vehicles/settings.tl")
 local logger = ug_require("apasz_ghost_vehicles::/ghost_vehicles/logger.tl")
 local nativeMetadata = ug_require("::/base/model_metadata_util.lua")
+local mathUtil = ug_require("::/scripts/mathutil.lua")
 
+local FLOAT_SIGNIFICAND_BITS = 24
 
+local function configuration(allModParams, modId)
+   if type(allModParams) ~= "table" or type(allModParams[modId]) ~= "table" then
+      return logger.fail("Missing mod parameters")
+   end
+   return settings.parse(allModParams[modId])
+end
 
+local function metadataFor(model, kind)
+   if type(model) ~= "table" or type(model.metadata) ~= "table" then
+      return logger.fail("Missing " .. kind .. " metadata")
+   end
+   local metadata = model.metadata
+   if type(metadata.transportVehicle) ~= "table" or type(metadata.cost) ~= "table" or
+      type(metadata.maintenance) ~= "table" then
+      return logger.fail("Incomplete " .. kind .. " transport or cost metadata")
+   end
+   return metadata
+end
 
-
-
-
-
-
-local SPEED_WRITE_TOLERANCE_MPS = 0.00001
-
-
-
-
-
-local function movement(model)
-   local physical = (model.metadata["landVehicle"] or model.metadata["waterVehicle"] or
-   model.metadata["airVehicle"])
-   if physical == nil then return logger.fail("Vehicle has no movement metadata") end
+local function movement(metadata, spec)
+   local physical = metadata.landVehicle
+   if spec.carrier == "WATER" then
+      physical = metadata.waterVehicle
+   elseif spec.carrier == "AIR" then
+      physical = metadata.airVehicle
+   end
+   if type(physical) ~= "table" then return logger.fail("Missing " .. spec.kind .. " movement metadata") end
    return physical
 end
 
-local function configuration(allModParams)
-   local params = allModParams[getCurrentModId()]
-   if params == nil then return logger.fail("Missing mod parameters") end
-   return settings.parse(params)
-end
-
-local function cargoEntry(model, kind)
-   local vehicle = model.metadata["transportVehicle"]
-   if vehicle == nil or vehicle.compartments == nil or
-      #vehicle.compartments ~= 1 or
-      vehicle.compartments[1].loadConfigs == nil or
-      #vehicle.compartments[1].loadConfigs ~= 1 or
-      vehicle.compartments[1].loadConfigs[1].cargoEntry == nil then
-
+local function singleRecord(records, kind)
+   if type(records) ~= "table" or #records ~= 1 or type(records[1]) ~= "table" then
       return logger.fail("Unexpected " .. kind .. " compartment layout")
    end
-   return vehicle.compartments[1].loadConfigs[1].cargoEntry
+   return records[1]
+end
+
+local function cargoEntry(
+   metadata, kind)
+
+   local compartment = singleRecord(metadata.transportVehicle.compartments, kind)
+   local entry = singleRecord(compartment.loadConfigs, kind).cargoEntry
+   if type(entry) ~= "table" then return logger.fail("Missing " .. kind .. " cargo entry") end
+
+   local cargo = entry.cargoTypeSet
+   if type(cargo) == "table" and (
+      (type(cargo.cargoClassesIncluded) == "table" and #cargo.cargoClassesIncluded > 0) or
+      (type(cargo.cargoTypesIncluded) == "table" and #cargo.cargoTypesIncluded > 0)) then
+
+      return entry
+   end
+   return logger.fail("Missing " .. kind .. " cargo types")
 end
 
 local function costValue(basis, original)
@@ -50,85 +67,167 @@ local function costValue(basis, original)
    return logger.fail("Unknown cost basis: " .. tostring(basis))
 end
 
+local function matchesFloat(actual, expected)
+   if actual == expected then return true end
+   if type(actual) ~= "number" then return false end
+
+   local fraction, exponent = math.frexp(expected)
+   local units = fraction * 2 ^ FLOAT_SIGNIFICAND_BITS
+   local rounded = math.floor(units)
+   local remainder = units - rounded
+   if remainder > 0.5 or (remainder == 0.5 and rounded % 2 == 1) then
+      rounded = rounded + 1
+   end
+   return actual == math.ldexp(rounded, exponent - FLOAT_SIGNIFICAND_BITS)
+end
+
+local function finiteNonnegative(value)
+   return type(value) == "number" and value >= 0 and value < math.huge
+end
+
+local function difficultyMultiplier(value, field)
+   if value == nil then return 1 end
+   if not finiteNonnegative(value) then return logger.fail("Invalid " .. field .. " multiplier") end
+   return value
+end
+
+local function applyCosts(
+   name, model, spec, config)
+
+   local economy = config.economy
+   local metadata = model.metadata
+   local cost, maintenance = metadata.cost, metadata.maintenance
+   local price, upkeep = cost.price, maintenance.runningCosts
+   local scale = economy.upkeep == "original" and vehicles.ORIGINAL_UPKEEP_SCALE or 1
+   local changed = cost.priceScale ~= 1 or not matchesFloat(maintenance.runningCostScale, scale)
+   cost.priceScale = 1
+   maintenance.runningCostScale = scale
+   cost.price = costValue(economy.purchase, spec.price)
+   maintenance.runningCosts = costValue(economy.upkeep, spec.runningCosts)
+   if cost.price < 0 or maintenance.runningCosts < 0 then
+
+      nativeMetadata.addCostMetadata(name, model)
+      if not finiteNonnegative(cost.price) or cost.price % 1 ~= 0 or not finiteNonnegative(maintenance.runningCosts) then
+         return logger.fail("Could not calculate " .. spec.kind .. " costs")
+      end
+
+      if config.purchaseMultiplier ~= 1 then
+         cost.price = mathUtil.round(cost.price * config.purchaseMultiplier)
+      end
+      if config.upkeepMultiplier ~= 1 then
+         maintenance.runningCosts = mathUtil.round(maintenance.runningCosts * config.upkeepMultiplier)
+      end
+   end
+   return changed or price ~= cost.price or not matchesFloat(upkeep, maintenance.runningCosts)
+end
+
 local function configureModel(
    name, model, spec, config)
 
-   movement(model).topSpeed = settings.topSpeed(spec, config.speed)
+   local metadata = metadataFor(model, spec.kind)
+   local physical = movement(metadata, spec)
+   local speed = settings.topSpeed(spec, config.speed)
+   local loadSpeed = config.fastLoading and vehicles.FAST_LOAD_SPEED or vehicles.NORMAL_LOAD_SPEED
+   local changed = not matchesFloat(physical.topSpeed, speed) or
+   metadata.transportVehicle.loadSpeed ~= loadSpeed
+   physical.topSpeed = speed
+   metadata.transportVehicle.loadSpeed = loadSpeed
    if spec.capacityKey ~= nil then
-      cargoEntry(model, spec.kind).capacity = config.capacities[spec.capacityKey] * vehicles.CAPACITY_SCALE
+      local entry = cargoEntry(metadata, spec.kind)
+      local capacity = config.capacities[spec.capacityKey] * vehicles.CAPACITY_SCALE
+      changed = changed or entry.capacity ~= capacity
+      entry.capacity = capacity
    end
-   local transport = model.metadata["transportVehicle"]
-   transport.loadSpeed = config.fastLoading and vehicles.FAST_LOAD_SPEED or vehicles.NORMAL_LOAD_SPEED
-   local cost = model.metadata["cost"]
-   local maintenance = model.metadata["maintenance"]
-   cost.price = costValue(config.economy.purchase, spec.price)
-   cost.priceScale = 1
-   maintenance.runningCosts = costValue(config.economy.upkeep, spec.runningCosts)
-   maintenance.runningCostScale = config.economy.upkeep == "original" and 0.1 or 1
 
-   nativeMetadata.addCostMetadata(name, model)
+   local costsChanged = applyCosts(name, model, spec, config)
+   return changed or costsChanged
 end
 
 local function verifyValue(
-   kind, field, expected, actual, tolerance)
+   kind, field, expected, actual, allowFloat)
 
-   if type(actual) ~= "number" or actual ~= actual or math.abs(actual - expected) > tolerance then
+   if actual ~= expected and not (allowFloat and matchesFloat(actual, expected)) then
       logger.fail(string.format("Failed to apply %s %s: expected %s, read back %s",
       kind, field, tostring(expected), tostring(actual)))
    end
 end
 
-local function applyConfiguration(spec, config)
-   local name = getCurrentModId() .. "::" .. spec.modelPath
-   local id = api.res.modelRep.find(name)
-   if id == -1 then logger.fail("Vehicle model was not loaded: " .. name) end
-   local model = api.res.modelRep.getAsTable(id)
-   configureModel(name, model, spec, config)
+local function writeUpdate(update)
+   local spec = update.spec
+   local kind = spec.kind
 
-   api.res.modelRep.setAsTable(id, model)
-   local written = api.res.modelRep.getAsTable(id)
-   if spec.capacityKey ~= nil then
-      verifyValue(spec.kind, "capacity", cargoEntry(model, spec.kind).capacity, cargoEntry(written, spec.kind).capacity, 0)
+   local metadata = update.model.metadata
+   local capacity = spec.capacityKey ~= nil and cargoEntry(metadata, kind).capacity or nil
+   local price, priceScale = metadata.cost.price, metadata.cost.priceScale
+   local upkeep, upkeepScale = metadata.maintenance.runningCosts, metadata.maintenance.runningCostScale
+   local loadSpeed, speed = metadata.transportVehicle.loadSpeed, movement(metadata, spec).topSpeed
+
+
+   api.res.modelRep.setAsTable(update.id, update.model)
+   local actual = metadataFor(api.res.modelRep.getAsTable(update.id), kind)
+   if capacity ~= nil then
+      verifyValue(kind, "capacity", capacity, cargoEntry(actual, kind).capacity, false)
    end
-   verifyValue(spec.kind, "purchase cost", (model.metadata["cost"]).price,
-   (written.metadata["cost"]).price, 0)
-   verifyValue(spec.kind, "upkeep", (model.metadata["maintenance"]).runningCosts,
-   (written.metadata["maintenance"]).runningCosts, 0)
-   verifyValue(spec.kind, "loading speed", (model.metadata["transportVehicle"]).loadSpeed,
-   (written.metadata["transportVehicle"]).loadSpeed, 0)
+   verifyValue(kind, "purchase cost", price, actual.cost.price, false)
+   verifyValue(kind, "upkeep", upkeep, actual.maintenance.runningCosts, true)
+   verifyValue(kind, "loading speed", loadSpeed, actual.transportVehicle.loadSpeed, false)
+   verifyValue(kind, "top speed", speed, movement(actual, spec).topSpeed, true)
+   verifyValue(kind, "price scale", priceScale, actual.cost.priceScale, false)
+   verifyValue(kind, "upkeep scale", upkeepScale, actual.maintenance.runningCostScale, true)
+end
 
-   verifyValue(spec.kind, "top speed", movement(model).topSpeed, movement(written).topSpeed, SPEED_WRITE_TOLERANCE_MPS)
-   logger.debug(string.format("Applied ghost %s settings: economy=%s, speed=%s, fastLoading=%s",
-   spec.kind, config.economy.mode, config.speed.mode, tostring(config.fastLoading)))
+local function applyConfiguration(prefix, config)
+
+   local economy = config.economy
+   if economy.purchase == "auto" or economy.upkeep == "auto" then
+      local costs = api.res.getBaseConfig().costs
+      if economy.purchase == "auto" then
+         config.purchaseMultiplier = difficultyMultiplier(costs.vehiclePurchaseCostScale, "purchase cost")
+      end
+      if economy.upkeep == "auto" then
+         config.upkeepMultiplier = difficultyMultiplier(costs.vehicleMaintenanceScale, "upkeep")
+      end
+   end
+
+
+   local updates = {}
+   for _, spec in ipairs(vehicles.catalog) do
+      local name = prefix .. spec.modelPath
+      local id = api.res.modelRep.find(name)
+      if id == -1 then logger.fail("Vehicle model was not loaded: " .. name) end
+      local model = api.res.modelRep.getAsTable(id)
+      if configureModel(name, model, spec, config) then
+         table.insert(updates, { id = id, model = model, spec = spec })
+      end
+   end
+   for _, update in ipairs(updates) do writeUpdate(update) end
+   logger.debug(string.format("Updated %d of %d vehicles. Economy=%s, speed=%s, fastLoading=%s",
+   #updates, #vehicles.catalog, config.economy.mode, config.speed.mode, tostring(config.fastLoading)))
 end
 
 function data()
    return {
       runFn = function(_captureParams, _configDict, allModParams)
-         local config = configuration(allModParams)
+         local modId = getCurrentModId()
+         local config = configuration(allModParams, modId)
+         local prefix = modId .. "::"
          local ownModels = {}
          for _, spec in ipairs(vehicles.catalog) do
-            ownModels[getCurrentModId() .. "::" .. spec.modelPath] = spec
+            ownModels[prefix .. spec.modelPath] = spec
          end
          addModifier("loadModel", function(name, model)
             local spec = ownModels[name]
             if spec ~= nil then
+               configureModel(name, model, spec, config)
 
                model.metadata["emissions"] = vehicles.zeroEmissions()
-               configureModel(name, model, spec, config)
             end
             return model
          end)
       end,
-      postRunFn = function(
-         _captureParams,
-         _configDict,
-         allModParams)
-
-         local config = configuration(allModParams)
-         for _, spec in ipairs(vehicles.catalog) do
-            applyConfiguration(spec, config)
-         end
+      postRunFn = function(_captureParams, _configDict, allModParams)
+         local modId = getCurrentModId()
+         applyConfiguration(modId .. "::", configuration(allModParams, modId))
       end,
    }
 end

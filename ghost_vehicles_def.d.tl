@@ -218,6 +218,7 @@ global record GhostVehicles
     MAX_CAPACITY: integer
     DEFAULT_CAPACITY: integer
     MAX_SPEED_KMH: number
+    ORIGINAL_UPKEEP_SCALE: number
     NORMAL_LOAD_SPEED: number
     FAST_LOAD_SPEED: number
     catalog: {VehicleSpec}
@@ -280,6 +281,8 @@ global record GhostVehicleSettings
 
     record Config
         economy: EconomyProfile
+        purchaseMultiplier: number
+        upkeepMultiplier: number
         speed: SpeedProfile
         fastLoading: boolean
         capacities: {GhostVehicles.CapacityKey: integer}

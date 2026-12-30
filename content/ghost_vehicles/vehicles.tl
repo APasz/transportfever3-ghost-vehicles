@@ -7,6 +7,7 @@ local TRAIN_BRAKE_DECELERATION_MPS2 = 2.5
 local ROAD_TRAM_BRAKE_DECELERATION_MPS2 = 5
 local LOCOMOTIVE_ICON_BASE = "/vehicle/train/ghost_locomotive/icons/locomotive"
 local WAGON_ICON_BASE = "/vehicle/waggon/ghost_wagon/icons/wagon"
+local RAIL_TRANSPORT_MODES: {GhostVehicles.TransportMode} = { "TRAIN", "ELECTRIC_TRAIN" }
 local TRAM_TRANSPORT_MODES: {GhostVehicles.TransportMode} = {
     "TRAM", "ELECTRIC_TRAM", "TRAM_TRACK", "ELECTRIC_TRAM_TRACK",
 }
@@ -16,7 +17,7 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         name = "APASZ_GHOST_LOCOMOTIVE_NAME",
         description = "APASZ_GHOST_LOCOMOTIVE_DESCRIPTION",
         modelPath = "/vehicle/train/ghost_locomotive/locomotive.mdl",
-        carrier = "RAIL", transportModes = { "TRAIN", "ELECTRIC_TRAIN" },
+        carrier = "RAIL", transportModes = RAIL_TRANSPORT_MODES,
         price = 250000, runningCosts = 12500, power = 500, tractiveEffort = 5,
         iconBase = LOCOMOTIVE_ICON_BASE,
     },
@@ -25,7 +26,7 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         name = "APASZ_GHOST_LOCOMOTIVE_POWER_NAME",
         description = "APASZ_GHOST_LOCOMOTIVE_POWER_DESCRIPTION",
         modelPath = "/vehicle/train/ghost_locomotive/power.mdl",
-        carrier = "RAIL", transportModes = { "TRAIN", "ELECTRIC_TRAIN" },
+        carrier = "RAIL", transportModes = RAIL_TRANSPORT_MODES,
         price = 250000, runningCosts = 12500, power = 2500, tractiveEffort = 5,
         groupFileName = "locomotive.mdl",
     },
@@ -34,7 +35,7 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         name = "APASZ_GHOST_LOCOMOTIVE_TRACTIVE_NAME",
         description = "APASZ_GHOST_LOCOMOTIVE_TRACTIVE_DESCRIPTION",
         modelPath = "/vehicle/train/ghost_locomotive/tractive.mdl",
-        carrier = "RAIL", transportModes = { "TRAIN", "ELECTRIC_TRAIN" },
+        carrier = "RAIL", transportModes = RAIL_TRANSPORT_MODES,
         price = 250000, runningCosts = 12500, power = 500, tractiveEffort = 250,
         groupFileName = "locomotive.mdl",
     },
@@ -43,7 +44,7 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         name = "APASZ_GHOST_WAGON_NAME",
         description = "APASZ_GHOST_WAGON_DESCRIPTION",
         modelPath = "/vehicle/waggon/ghost_wagon/wagon.mdl",
-        carrier = "RAIL", transportModes = { "TRAIN", "ELECTRIC_TRAIN" },
+        carrier = "RAIL", transportModes = RAIL_TRANSPORT_MODES,
         price = 200000, runningCosts = 7500, power = 0, tractiveEffort = 0,
         capacityKey = "wagonCapacity",
         iconBase = WAGON_ICON_BASE,
@@ -71,8 +72,7 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         name = "APASZ_GHOST_TRAM_NAME",
         description = "APASZ_GHOST_TRAM_DESCRIPTION",
         modelPath = "/vehicle/tram/ghost_tram/tram.mdl",
-        carrier = "TRAM",
-        transportModes = TRAM_TRANSPORT_MODES,
+        carrier = "TRAM", transportModes = TRAM_TRANSPORT_MODES,
         price = 25000, runningCosts = 5000, power = 500, tractiveEffort = 50,
         capacityKey = "tramCapacity",
     },
@@ -81,8 +81,7 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         name = "APASZ_GHOST_TRAM_LOCOMOTIVE_NAME",
         description = "APASZ_GHOST_TRAM_LOCOMOTIVE_DESCRIPTION",
         modelPath = "/vehicle/tram/ghost_tram/locomotive.mdl",
-        carrier = "TRAM",
-        transportModes = TRAM_TRANSPORT_MODES,
+        carrier = "TRAM", transportModes = TRAM_TRANSPORT_MODES,
         price = 25000, runningCosts = 5000, power = 500, tractiveEffort = 50,
         iconBase = LOCOMOTIVE_ICON_BASE,
     },
@@ -91,8 +90,7 @@ local specifications: {GhostVehicles.VehicleSpec} = {
         name = "APASZ_GHOST_TRAM_WAGON_NAME",
         description = "APASZ_GHOST_TRAM_WAGON_DESCRIPTION",
         modelPath = "/vehicle/tram/ghost_tram/wagon.mdl",
-        carrier = "TRAM",
-        transportModes = TRAM_TRANSPORT_MODES,
+        carrier = "TRAM", transportModes = TRAM_TRANSPORT_MODES,
         price = 25000, runningCosts = 5000, power = 0, tractiveEffort = 0,
         capacityKey = "tramWagonCapacity", iconBase = WAGON_ICON_BASE,
     },
@@ -137,6 +135,7 @@ local vehicles: GhostVehicles = {
     MAX_CAPACITY = 300,
     DEFAULT_CAPACITY = 50,
     MAX_SPEED_KMH = MAX_SPEED_KMH,
+    ORIGINAL_UPKEEP_SCALE = 0.1,
     -- Normal matches modern freight wagons; fast makes even full loads negligible.
     NORMAL_LOAD_SPEED = 4,
     FAST_LOAD_SPEED = 1000000,
@@ -158,19 +157,22 @@ local function vehicleConfig(): GhostVehicles.VehicleConfig
     }
 end
 
-local function compartments(kind: GhostVehicles.VehicleKind): {ModelMetadata.TransportVehicle.Compartment}
-    local cargoClasses: {string} = { "UNIVERSAL", "PASSENGERS" }
-    if kind == "bus" then
+local function compartments(spec: GhostVehicles.VehicleSpec): {ModelMetadata.TransportVehicle.Compartment}
+    if spec.capacityKey == nil then return {} end
+    local cargoClasses: {string}
+    if spec.kind == "bus" then
         cargoClasses = { "PASSENGERS" }
-    elseif kind == "truck" then
+    elseif spec.kind == "truck" then
         cargoClasses = { "UNIVERSAL" }
+    else
+        cargoClasses = { "UNIVERSAL", "PASSENGERS" }
     end
     return {
         {
             loadConfigs = {
                 {
                     cargoEntry = {
-                        -- The mod settings supply final capacities in postRunFn.
+                        -- The load modifier replaces this placeholder before it calculates costs.
                         capacity = vehicles.CAPACITY_SCALE,
                         cargoTypeSet = {
                             cargoClassesIncluded = cargoClasses,
@@ -193,8 +195,12 @@ local function zeroEmissions(): GhostVehicles.Emissions
     return { noise = zeroEmission(), pollution = zeroEmission() }
 end
 
+local function isRailVehicle(spec: GhostVehicles.VehicleSpec): boolean
+    return spec.carrier == "RAIL" or spec.carrier == "TRAM"
+end
+
 local function isWagon(spec: GhostVehicles.VehicleSpec): boolean
-    return (spec.carrier == "RAIL" or spec.carrier == "TRAM") and spec.power == 0
+    return isRailVehicle(spec) and spec.power == 0
 end
 
 local function make(kind: GhostVehicles.VehicleKind): GhostVehicles.ModelFile
@@ -202,13 +208,15 @@ local function make(kind: GhostVehicles.VehicleKind): GhostVehicles.ModelFile
     if spec == nil then
         return logger.fail("Unknown ghost vehicle kind: " .. tostring(kind))
     end
-    local isRail = spec.carrier == "RAIL" or spec.carrier == "TRAM"
+    local isRail = isRailVehicle(spec)
+    local powered = not isWagon(spec)
+    -- Native converters can mutate either list. Keep both independent of the catalogue.
+    local modes: {GhostVehicles.TransportMode} = {}
     local engineModes: {GhostVehicles.TransportMode} = {}
-    local capacity: {ModelMetadata.TransportVehicle.Compartment} = {}
-    if not isWagon(spec) then
-        for _, mode in ipairs(spec.transportModes) do engineModes[#engineModes + 1] = mode end
+    for index, mode in ipairs(spec.transportModes) do
+        modes[index] = mode
+        if powered then engineModes[index] = mode end
     end
-    if spec.capacityKey ~= nil then capacity = compartments(kind) end
 
     local iconBase = spec.iconBase or "icons/" .. kind
     local metadata: GhostVehicles.Metadata = {
@@ -226,20 +234,16 @@ local function make(kind: GhostVehicles.VehicleKind): GhostVehicles.ModelFile
         extent = zeroBounds(),
         maintenance = {
             -- TpF3 measures lifespan in quarter days rather than days.
-            lifespan = 999999 * 4, runningCosts = spec.runningCosts, runningCostScale = 0.1,
+            lifespan = 999999 * 4, runningCosts = spec.runningCosts, runningCostScale = vehicles.ORIGINAL_UPKEEP_SCALE,
         },
         soundConfig = { effects = {} },
         transportVehicle = {
-            carrier = spec.carrier, compartments = capacity,
-            transportModes = {}, engineTransportModes = engineModes,
+            carrier = spec.carrier, compartments = compartments(spec), groupFileName = spec.groupFileName,
+            transportModes = modes, engineTransportModes = engineModes,
             filterTags = { "default" }, loadSpeed = vehicles.NORMAL_LOAD_SPEED, reversible = isRail,
             comfortFactor = 1.0, arrivalDelay = 0, departureDelay = 0,
         },
     }
-    for _, mode in ipairs(spec.transportModes) do
-        table.insert(metadata.transportVehicle.transportModes, mode)
-    end
-    metadata.transportVehicle.groupFileName = spec.groupFileName
     if isRail then
         table.insert(metadata.transportVehicle.filterTags, "swaying_waying_none")
         metadata.railVehicle = { config = vehicleConfig() }
@@ -249,7 +253,7 @@ local function make(kind: GhostVehicles.VehicleKind): GhostVehicles.ModelFile
     if isRail or spec.carrier == "ROAD" then
         local engines: {GhostVehicles.Engine} = {}
         if spec.power > 0 then
-            engines = { { power = spec.power, tractiveEffort = spec.tractiveEffort, type = "DIESEL" } }
+            engines[1] = { power = spec.power, tractiveEffort = spec.tractiveEffort, type = "DIESEL" }
         end
         metadata.landVehicle = {
             engines = engines, topSpeed = TOP_SPEED_MPS,

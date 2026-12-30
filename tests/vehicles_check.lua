@@ -1,8 +1,28 @@
-local modRoot, temporaryRoot, generated = ...
-local modId = "apasz_ghost_vehicles"
-local nativeMath = setmetatable({ round = function(value) return math.floor(value + 0.5) end }, { __index = math })
-local nativeEnvironment = setmetatable({ require = function() return {} end, math = nativeMath }, { __index = _G })
-local native = assert(loadfile(temporaryRoot .. "/model_metadata_util.lua", "t", nativeEnvironment))()
+local modRoot, temporaryRoot, generated, modId, compile = ...
+local game = setmetatable({}, { __index = _G })
+local gameModules = {}
+game.require = function(path)
+    path = path:gsub("^::/", "/")
+    local relative = path:sub(1, 1) == "/" and path:sub(2) or "base/" .. path
+    if gameModules[relative] == nil then
+        local chunk
+        if relative:match("%.tl$") then
+            chunk = assert(load(compile(temporaryRoot, relative), "@" .. relative, "t", game))
+        else
+            chunk = assert(loadfile(temporaryRoot .. "/" .. relative, "t", game))
+        end
+        gameModules[relative] = chunk()
+    end
+    return gameModules[relative]
+end
+game.ug_require = game.require
+game.require("/scripts/mathutil.lua")
+game.require("/scripts/stringutil.lua")
+game.require("mod.lua")
+game.require("base_mod.lua")
+game.data().runFn({}, {}, { [""] = {} })
+local native = game.require("model_metadata_util.lua")
+local postRunUtil = game.require("post_run_util.tl")
 local nativeCostRequests = {}
 local gameMetadata = { addCostMetadata = function(name, model)
     nativeCostRequests[name] = {
@@ -17,7 +37,7 @@ for _, level in ipairs({ "verbose", "message", "warning", "error" }) do
     end
 end
 local environment = setmetatable({
-    _ = function(key) return key end,
+    _ = game._,
     getCurrentModId = function() return modId end,
     log = nativeLog,
 }, { __index = _G })
@@ -25,8 +45,10 @@ local modules = {}
 environment.require = function(path)
     assert(path:match("^[^:]*::/"), "Dependencies must specify a resource namespace: " .. path)
     if path == "::/base/model_metadata_util.lua" then return gameMetadata end
+    if path:sub(1, 3) == "::/" then return game.require(path) end
     if modules[path] ~= nil then return modules[path] end
-    local relative = assert(path:match("^" .. modId .. "::/(.+)$"), "Unexpected dependency: " .. path)
+    local namespace, relative = path:match("^([^:]+)::/(.+)$")
+    assert(namespace == modId, "Unexpected dependency: " .. path)
     local source = generated["content/" .. relative]
     local chunk
     if source ~= nil then
@@ -42,19 +64,25 @@ environment.ug_require = environment.require
 local vehicles = environment.require(modId .. "::/ghost_vehicles/vehicles.tl")
 local settings = environment.require(modId .. "::/ghost_vehicles/settings.tl")
 assert(modules[modId .. "::/ghost_vehicles/logging_config.tl"] == false)
-local modifiers = {}
+-- Replace the mod callback between scenarios without accumulating registrations.
+local modifier
 environment.addModifier = function(category, callback)
-    assert(category == "loadModel")
-    modifiers[#modifiers + 1] = callback
+    assert(category == "loadModel" and modifier == nil)
+    modifier = callback
 end
-assert(loadfile(modRoot .. "/content/mod.script.lua", "t", environment))()
-local initialScript = environment.data()
-assert(type(initialScript) == "table" and type(initialScript.runFn) == "function")
-initialScript.runFn({}, {}, { [modId] = {} })
-assert(#modifiers == 1)
-local unrelated = { metadata = { emissions = { noise = { idle = 99 } } } }
-assert(modifiers[1]("other_mod::/vehicle/bus/example.mdl", unrelated) == unrelated)
-assert(unrelated.metadata.emissions.noise.idle == 99, "Emission overrides must not affect other mods")
+game.addModifier("loadModel", function(name, model) return modifier(name, model) end)
+local function loadScript()
+    assert(loadfile(temporaryRoot .. "/mod.script.lua", "t", environment))()
+    local script = environment.data()
+    assert(type(script.runFn) == "function" and type(script.postRunFn) == "function")
+    return script
+end
+local initialScript = loadScript()
+local function registerModifier(params)
+    modifier = nil
+    initialScript.runFn({}, {}, { [modId] = params })
+end
+registerModifier({})
 
 local function copy(value)
     if type(value) ~= "table" then return value end
@@ -97,7 +125,10 @@ local aircraftReferences = {}
 local function referenceMetadata(kind)
     local referenceEnvironment = { _ = environment._ }
     assert(loadfile(temporaryRoot .. "/" .. kind .. "_reference.mdl", "t", referenceEnvironment))()
-    return referenceEnvironment.data().metadata
+    local model = game.applyModifiers("loadModel", "::/vehicle/" .. kind .. "_reference.mdl", referenceEnvironment.data())
+    assert(model.metadata.cost.price > 0 and model.metadata.emissions.noise.score > 0,
+        "The mod must preserve the game's costs and emissions for " .. kind)
+    return model.metadata
 end
 for _, kind in ipairs({ "plane", "helicopter" }) do
     aircraftReferences[kind] = referenceMetadata(kind).airVehicle
@@ -110,42 +141,41 @@ local landReference = referenceMetadata("tram").landVehicle
 assert(shipThrustMargin(referenceMetadata("ship").waterVehicle) >= 1,
     "The shipped hovercraft must pass the native ship power comparison")
 assert(vehicles.NORMAL_LOAD_SPEED == referenceMetadata("waggon").transportVehicle.loadSpeed)
+local function assertZeroEmissions(metadata)
+    for _, category in ipairs({ "noise", "pollution" }) do
+        local emission = assert(metadata.emissions[category])
+        assert(emission.score == 0 and emission.idle == 0 and emission.power == 0
+            and emission.speed == 0 and emission.unmaintained == 0,
+            "Native emission minimums must be cleared after loading")
+    end
+end
+
+local iconFields = { "iconSmall", "iconSmallCblend", "icon20", "icon20cblend", "icon3d" }
 local models, specs, ids, stored = {}, {}, {}, {}
+local modelFactories = {}
 for id, spec in ipairs(vehicles.catalog) do
     local path = modRoot .. "/content" .. spec.modelPath
+    environment.data = nil
     assert(loadfile(path, "t", environment))()
-    local model = environment.data()
+    modelFactories[id] = assert(environment.data)
+    local model = modelFactories[id]()
     assert(not specs[spec.kind], "Vehicle kinds must be unique")
+    assert(model.metadata.description.name == spec.name and model.metadata.description.description == spec.description)
     assert(model.metadata.transportVehicle.carrier == expectedCarriers[spec.kind])
     if expectedModes[spec.kind] then
         assert(model.metadata.transportVehicle.transportModes[1] == expectedModes[spec.kind])
     end
-    for field, reference in pairs(model.metadata.description) do
-        if field:match("^icon") then
-            local directory = path:match("^(.*)/[^/]+$")
-            assert(not reference:find("..", 1, true), "Parent-directory resource references are unsupported")
-            local iconPath = reference:sub(1, 1) == "/" and modRoot .. "/content" .. reference
-                or directory .. "/" .. reference
-            local file = io.open(iconPath, "rb")
-                or io.open(iconPath:gsub("%.tga$", "@2x.tga"), "rb")
-            assert(file, "Missing icon: " .. reference)
-            file:close()
-        end
+    local directory = path:match("^(.*)/[^/]+$")
+    for _, field in ipairs(iconFields) do
+        local reference = assert(model.metadata.description[field], spec.kind .. " is missing " .. field)
+        assert(not reference:find("..", 1, true), "Parent-directory resource references are unsupported")
+        local iconPath = reference:sub(1, 1) == "/" and modRoot .. "/content" .. reference
+            or directory .. "/" .. reference
+        if field ~= "icon3d" then iconPath = iconPath:gsub("%.tga$", "@2x.tga") end
+        local file = assert(io.open(iconPath, "rb"))
+        file:close()
     end
-    -- Run the shipped conversions before configuring the repository, as the game does.
-    for _, name in ipairs({
-        "addVehicleExtent", "replaceMeshIdWithNodeName", "squeezeConfigsToOneConfigForVehicles",
-        "sortLods", "addTextureLods", "makeLoadIndicators", "makeLoadIndicatorFormats",
-        "makeCargoEntry", "makeCargoTypeSet", "convertCargoTypes", "addCostMetadata",
-        "addIconMetadata", "addTransportVehicleTransportModes", "addMissingVehicleStats",
-        "addEmissionMetadata", "addFilterTags", "newLoadSpeedsAndMaintenanceFactor",
-        "landVehicleSoundSetToSoundConfig", "convertWeight",
-    }) do
-        assert(native[name](modId .. "::" .. spec.modelPath, model) == model, name .. " failed for " .. spec.kind)
-    end
-    for _, modifier in ipairs(modifiers) do
-        assert(modifier(modId .. "::" .. spec.modelPath, model) == model)
-    end
+    model = game.applyModifiers("loadModel", modId .. "::" .. spec.modelPath, model)
     assert(model.version == 2 and #model.lods == 1)
     assert(model.lods[1].node.name == "RootNode" and #model.lods[1].node.children == 0)
     for _, bounds in ipairs({ model.boundingInfo, model.metadata.extent }) do
@@ -154,13 +184,10 @@ for id, spec in ipairs(vehicles.catalog) do
     local metadata = model.metadata
     assert(metadata.availability.yearFrom == 0 and metadata.availability.yearTo == 0)
     assert(metadata.maintenance.lifespan == 999999 * 4 and metadata.seatProvider == nil)
-    local physical = metadata.landVehicle or metadata.waterVehicle or metadata.airVehicle
-    assert(physical and physical.weightEmpty > 0 and physical.topSpeed == 277.5)
+    local physical = movement(model)
+    assert(physical.weightEmpty > 0 and physical.topSpeed == 277.5)
     assert(physical.weightMaxPayload == 0)
-    for _, emission in pairs(metadata.emissions) do
-        assert(emission.score == 0 and emission.idle == 0 and emission.power == 0
-            and emission.speed == 0 and emission.unmaintained == 0)
-    end
+    assertZeroEmissions(metadata)
     local tags = {}
     for _, tag in ipairs(metadata.transportVehicle.filterTags) do tags[tag] = true end
     assert(tags.default)
@@ -190,16 +217,16 @@ for id, spec in ipairs(vehicles.catalog) do
         end
     end
     if spec.capacityKey == nil then
-        assert(spec.capacityKey == nil and #metadata.transportVehicle.compartments == 0)
+        assert(#metadata.transportVehicle.compartments == 0)
         assert(metadata.landVehicle.engines[1].power == spec.power
             and metadata.landVehicle.engines[1].tractiveEffort == spec.tractiveEffort)
         if spec.groupFileName then
             assert(metadata.transportVehicle.groupFileName == "locomotive.mdl")
-            local parent = assert(io.open(path:match("^(.*)/[^/]+$") .. "/" .. spec.groupFileName))
+            local parent = assert(io.open(directory .. "/" .. spec.groupFileName))
             parent:close()
         end
     else
-        assert(spec.capacityKey ~= nil and #metadata.transportVehicle.compartments == 1)
+        assert(#metadata.transportVehicle.compartments == 1)
         local entry = cargoEntry(model)
         assert(entry.capacity == vehicles.DEFAULT_CAPACITY * vehicles.CAPACITY_SCALE)
         assert(#entry.seats == 0 and entry.loadIndicator == "")
@@ -238,13 +265,17 @@ for id, spec in ipairs(vehicles.catalog) do
     ids[modId .. "::" .. spec.modelPath], stored[id] = id, copy(model)
 end
 assert(#vehicles.catalog == 12)
+assert(vehicles.MIN_CAPACITY == 1 and vehicles.DEFAULT_CAPACITY == 50 and vehicles.MAX_CAPACITY == 300)
+assert(vehicles.CAPACITY_SCALE == 4)
+local independentTrain = vehicles.make("locomotive").metadata.transportVehicle
+independentTrain.transportModes[1] = "BUS"
+assert(independentTrain.engineTransportModes[1] == "TRAIN")
+assert(vehicles.make("wagon").metadata.transportVehicle.transportModes[1] == "TRAIN")
 for kind in pairs(expectedCarriers) do assert(models[kind], "Missing requested mode: " .. kind) end
 for tramKind, trainKind in pairs({ tram_locomotive = "locomotive", tram_wagon = "wagon" }) do
-    for field, reference in pairs(models[trainKind].metadata.description) do
-        if field:match("^icon") then
-            assert(models[tramKind].metadata.description[field] == reference,
-                tramKind .. " must share " .. trainKind .. " icons")
-        end
+    for _, field in ipairs(iconFields) do
+        assert(models[tramKind].metadata.description[field] == models[trainKind].metadata.description[field],
+            tramKind .. " must share " .. trainKind .. " icons")
     end
 end
 for _, kind in ipairs({ "wagon", "tram_wagon" }) do
@@ -282,24 +313,50 @@ assert(models.plane.metadata.airVehicle.axles[1].position[1] ~= -99)
 local validKind, kindFailure = pcall(vehicles.make, "hovercraft")
 assert(not validKind and kindFailure:find("[Ghost Vehicles] ERROR: Unknown ghost vehicle kind", 1, true))
 
-local missingKind, rejectedKind, rejectedSpeedKind, setterResult = nil, nil, nil, nil
-local invalidSpeedWrite = nil
-local writes = {}
-environment.api = { res = { modelRep = {
+local missingKind, rejectedKind, rejectedSpeedKind, setterResult, invalidSpeedWrite
+local mutateBusCapacity = false
+local writeCount, readCount = 0, 0
+local lastWrite
+local function float32(value)
+    return (string.unpack("f", string.pack("f", value)))
+end
+
+local baseConfig = { costs = {} }
+local emptyRep = { getAll = function() return {} end }
+game.api = { res = {
+    getBaseConfig = function() return baseConfig end,
+    streetTemplateRep = emptyRep, bridgeTypeRep = emptyRep, tunnelTypeRep = emptyRep,
+    railroadCrossingTypeRep = emptyRep, moduleRep = emptyRep,
+    modelRep = {
+        getAll = function() return stored end,
+        get = function(id) return stored[id] end,
+    },
+} }
+environment.api = { res = { getBaseConfig = game.api.res.getBaseConfig, modelRep = {
     find = function(name)
         local id = assert(ids[name], "Only this mod's vehicles may be changed: " .. name)
         local kind = vehicles.catalog[id].kind
         return missingKind == kind and -1 or id
     end,
-    getAsTable = function(id) return copy(assert(stored[id])) end,
+    getAsTable = function(id)
+        readCount = readCount + 1
+        return copy(assert(stored[id]))
+    end,
     setAsTable = function(id, model)
         assert(model ~= stored[id], "Repository getters must return detached model data")
-        writes[#writes + 1] = id
+        writeCount, lastWrite = writeCount + 1, id
         local kind = vehicles.catalog[id].kind
         if kind ~= rejectedKind then
+            if mutateBusCapacity and kind == "bus" then
+                local entry = cargoEntry(model)
+                entry.capacity = entry.capacity - vehicles.CAPACITY_SCALE
+            end
             local updated = copy(model)
             if kind == rejectedSpeedKind then movement(updated).topSpeed = movement(stored[id]).topSpeed end
-            movement(updated).topSpeed = string.unpack("f", string.pack("f", movement(updated).topSpeed))
+            movement(updated).topSpeed = float32(movement(updated).topSpeed)
+            local maintenance = updated.metadata.maintenance
+            maintenance.runningCostScale = float32(maintenance.runningCostScale)
+            maintenance.runningCosts = float32(maintenance.runningCosts)
             if invalidSpeedWrite ~= nil and kind == "locomotive" then
                 movement(updated).topSpeed = invalidSpeedWrite.value
             end
@@ -308,18 +365,18 @@ environment.api = { res = { modelRep = {
         return setterResult
     end,
 } } }
+local function modelId(kind)
+    return ids[modId .. "::" .. specs[kind].modelPath]
+end
 local function storedCapacity(kind)
-    return cargoEntry(stored[ids[modId .. "::" .. specs[kind].modelPath]]).capacity
+    return cargoEntry(stored[modelId(kind)]).capacity
 end
-local function loadPostRunScript()
-    assert(loadfile(modRoot .. "/content/mod.script.lua", "t", environment))()
-    local script = environment.data()
-    assert(type(script) == "table" and type(script.postRunFn) == "function")
-    return script.postRunFn
-end
-local postRun = loadPostRunScript()
+local postRun = loadScript().postRunFn
 local capacityParameters = {}
+local parameterKeys = {}
 for _, definition in ipairs(settings.parameters) do
+    assert(not parameterKeys[definition.key], "Duplicate setting " .. definition.key)
+    parameterKeys[definition.key] = true
     if definition.uiType == "Slider" then
         local key = assert(definition.key:match("^(.+)Step5$"))
         capacityParameters[key] = definition
@@ -353,18 +410,24 @@ local function assertCapacities(params)
                 "Wrong stored capacity for " .. spec.kind)
         end
     end
-    for _, model in pairs(stored) do
-        for _, emission in pairs(model.metadata.emissions) do
-            assert(emission.score == 0 and emission.idle == 0 and emission.power == 0
-                and emission.speed == 0 and emission.unmaintained == 0,
-                "Native emission minimums must be cleared after loading")
-        end
-    end
+    for _, model in pairs(stored) do assertZeroEmissions(model.metadata) end
 end
 
-configure({})
+local function assertNoChanges(params)
+    local reads, writes = readCount, writeCount
+    configure(params)
+    assert(writeCount == writes, "Do not rewrite unchanged models")
+    assert(readCount == reads + #vehicles.catalog, "Inspect each model once")
+end
+assertNoChanges({})
 assertCapacities({})
-assert(#writes == #vehicles.catalog, "Every model needs economy and loading settings")
+local busId = modelId("bus")
+configure({ busCapacity = 75 })
+assert(writeCount == 1 and lastWrite == busId and readCount == 2 * #vehicles.catalog + 1)
+assertNoChanges({ busCapacity = 75 })
+configure({ speedProfile = 2, economyProfile = 5 })
+assertNoChanges({ speedProfile = 2, economyProfile = 5 })
+configure({})
 local defaults = settings.parse({})
 assert(defaults.economy.mode == "auto" and defaults.speed.mode == "original" and defaults.fastLoading == false)
 
@@ -384,14 +447,16 @@ local function assertEconomyAndLoading(params)
     local profile = settings.economyProfiles[params.economyProfile or 1]
     local speedProfile = settings.speedProfiles[params.speedProfile or 1]
     for index, kind in ipairs(speedKinds) do
-        local speed = movement(stored[ids[modId .. "::" .. specs[kind].modelPath]]).topSpeed
+        local speed = movement(stored[modelId(kind)]).topSpeed
         assert(math.abs(speed * 3.6 - expectedSpeeds[speedProfile.mode][index]) < 0.00004,
             "Wrong " .. speedProfile.mode .. " speed for " .. kind)
     end
-    local modifierCount = #modifiers
-    initialScript.runFn({}, {}, { [modId] = nativeParams(params) })
-    assert(#modifiers == modifierCount + 1)
-    local modifier = modifiers[#modifiers]
+    registerModifier(nativeParams(params))
+    local otherBus = vehicles.make("bus")
+    otherBus.metadata.emissions.noise.idle = 99
+    assert(modifier("other_mod::" .. specs.bus.modelPath, otherBus) == otherBus)
+    assert(otherBus.metadata.emissions.noise.idle == 99 and otherBus.metadata.cost.price == specs.bus.price
+        and cargoEntry(otherBus).capacity == vehicles.CAPACITY_SCALE, "Model paths must be scoped to this mod")
     for id, spec in ipairs(vehicles.catalog) do
         local model = stored[id]
         local expected = copy(model)
@@ -405,32 +470,34 @@ local function assertEconomyAndLoading(params)
         local expectedUpkeep = profile.upkeep == "free" and 0
             or profile.upkeep == "original" and spec.runningCosts or expected.metadata.maintenance.runningCosts
         assert(model.metadata.cost.price == expectedPrice, "Wrong purchase cost for " .. spec.kind)
-        assert(model.metadata.maintenance.runningCosts == expectedUpkeep, "Wrong upkeep for " .. spec.kind)
+        assert(model.metadata.maintenance.runningCosts == float32(expectedUpkeep), "Wrong upkeep for " .. spec.kind)
         if model.metadata.waterVehicle then
             assert(shipThrustMargin(model.metadata.waterVehicle) >= 2,
                 "Ghost ship must retain drag headroom with speed profile " .. speedProfile.mode)
         end
-        local requested = nativeCostRequests[modId .. "::" .. spec.modelPath]
-        assert(requested.price == (profile.purchase == "auto" and -1 or profile.purchase == "free" and 0 or spec.price))
-        assert(requested.upkeep == (profile.upkeep == "auto" and -1 or profile.upkeep == "free" and 0 or spec.runningCosts))
+        local name = modId .. "::" .. spec.modelPath
+        local requested = nativeCostRequests[name]
+        if profile.purchase == "auto" or profile.upkeep == "auto" then
+            assert(requested.price == (profile.purchase == "auto" and -1 or 0))
+            assert(requested.upkeep == (profile.upkeep == "auto" and -1 or 0))
+        else
+            assert(requested == nil, "Fixed and free costs need no native calculation")
+        end
         local loadSpeed = params.fastLoading == 2 and vehicles.FAST_LOAD_SPEED or vehicles.NORMAL_LOAD_SPEED
         assert(model.metadata.transportVehicle.loadSpeed == loadSpeed)
 
         -- The load modifier and repository hook must produce the same settings, without leaking between loads.
-        local loaded = copy(models[spec.kind])
-        modifier(modId .. "::" .. spec.modelPath, loaded)
+        local loaded = game.applyModifiers("loadModel", name, modelFactories[id]())
+        assertZeroEmissions(loaded.metadata)
         assert(loaded.metadata.cost.price == expectedPrice)
         assert(loaded.metadata.maintenance.runningCosts == expectedUpkeep)
         assert(loaded.metadata.transportVehicle.loadSpeed == loadSpeed)
         assert(movement(loaded).topSpeed == settings.topSpeed(spec, speedProfile))
-        assert(math.abs(movement(model).topSpeed - movement(loaded).topSpeed) <= 0.00001)
+        assert(movement(model).topSpeed == float32(movement(loaded).topSpeed))
         if spec.kind:match("^locomotive") then
             assert(movement(loaded).topSpeed * 3.6 == expectedSpeeds[speedProfile.mode][1])
         end
         if spec.capacityKey then assert(cargoEntry(loaded).capacity == cargoEntry(model).capacity) end
-        local unchanged = { metadata = { cost = { price = 123 }, transportVehicle = { loadSpeed = 456 } } }
-        modifier("unrelated_mod::/example.mdl", unchanged)
-        assert(unchanged.metadata.cost.price == 123 and unchanged.metadata.transportVehicle.loadSpeed == 456)
     end
 end
 
@@ -442,6 +509,7 @@ for profileIndex in ipairs(settings.economyProfiles) do
                 for _, spec in ipairs(vehicles.catalog) do
                     if spec.capacityKey then params[spec.capacityKey] = capacity end
                 end
+                nativeCostRequests = {}
                 configure(params)
                 assertCapacities(params)
                 assertEconomyAndLoading(params)
@@ -449,13 +517,57 @@ for profileIndex in ipairs(settings.economyProfiles) do
         end
     end
 end
+-- Run the game's post-load scaling before the mod reconciles the repository.
+local multipliers = { 0.5, 0.75, 1, 1.25, 1.5 }
+for index, profile in ipairs(settings.economyProfiles) do
+    local params = { economyProfile = index, speedProfile = 2, busCapacity = 75 }
+    registerModifier(nativeParams(params))
+    for _, purchase in ipairs(multipliers) do
+        for _, upkeep in ipairs(multipliers) do
+            baseConfig.costs = { vehiclePurchaseCostScale = purchase, vehicleMaintenanceScale = upkeep }
+            for id, spec in ipairs(vehicles.catalog) do
+                stored[id] = game.applyModifiers("loadModel", modId .. "::" .. spec.modelPath, modelFactories[id]())
+            end
+            postRunUtil.applyCostScale()
+            if profile.mode == "original" then
+                configure(params)
+                for id, spec in ipairs(vehicles.catalog) do
+                    assert(stored[id].metadata.cost.price == spec.price)
+                    assert(stored[id].metadata.maintenance.runningCosts == spec.runningCosts)
+                end
+            end
+            assertNoChanges(params)
+            -- Recalculate a stale model and compare it with a fresh game load.
+            local expected = stored[busId].metadata
+            stored[busId] = copy(models.bus)
+            configure(params)
+            local actual = stored[busId].metadata
+            assert(actual.cost.price == expected.cost.price)
+            assert(actual.maintenance.runningCosts == float32(expected.maintenance.runningCosts))
+        end
+    end
+end
+baseConfig.costs = {}
+
+-- Exercise both directions of a halfway rounding decision for large native upkeep values.
+for _, capacity in ipairs({ 140, 300 }) do
+    local params = { shipCapacity = capacity }
+    configure(params)
+    assertNoChanges(params)
+end
+local shipMaintenance = stored[modelId("ship")].metadata.maintenance
+shipMaintenance.runningCosts = shipMaintenance.runningCosts + 4
+rejectedKind = "ship"
+local acceptedUpkeep, upkeepError = pcall(configure, { shipCapacity = 300 })
+assert(not acceptedUpkeep and upkeepError:find("Failed to apply ship upkeep", 1, true))
+rejectedKind = nil
 configure({ busCapacity = 10 })
-local smallBusPrice = stored[ids[modId .. "::" .. specs.bus.modelPath]].metadata.cost.price
+local smallBusPrice = stored[busId].metadata.cost.price
 configure({ busCapacity = 100 })
-local largeBusPrice = stored[ids[modId .. "::" .. specs.bus.modelPath]].metadata.cost.price
+local largeBusPrice = stored[busId].metadata.cost.price
 assert(largeBusPrice > smallBusPrice, "Auto pricing must increase with selected capacity")
 for _, kind in ipairs({ "wagon", "tram_wagon" }) do
-    local wagonId = ids[modId .. "::" .. specs[kind].modelPath]
+    local wagonId = modelId(kind)
     configure({ speedProfile = 1 })
     local originalWagonPrice = stored[wagonId].metadata.cost.price
     configure({ speedProfile = 2 })
@@ -466,16 +578,25 @@ for _, kind in ipairs({ "wagon", "tram_wagon" }) do
         "Limiting " .. kind .. " must reduce its automatic price")
 end
 assert(vehicles.FAST_LOAD_SPEED >= vehicles.NORMAL_LOAD_SPEED * 1000, "Fast loading must make full loads negligible")
-for _, key in ipairs({ "economyProfile", "speedProfile", "fastLoading" }) do
-    local options = key == "economyProfile" and #settings.economyProfiles
-        or key == "speedProfile" and #settings.speedProfiles or 2
-    for _, invalid in ipairs({ 0, -1, options + 1, 1.5, math.huge, -math.huge, 0/0, "1", true }) do
-        local previousWrites = #writes
-        local success, message = pcall(configure, { [key] = invalid })
-        assert(not success and message:find("Invalid " .. key, 1, true))
-        assert(#writes == previousWrites, "Invalid settings must be rejected before modifying any model")
+local function assertRejected(message, action, ...)
+    local writes = writeCount
+    local ok, failure = pcall(action, ...)
+    assert(not ok and failure:find("[Ghost Vehicles] ERROR: " .. message, 1, true), tostring(failure))
+    assert(writeCount == writes, "Reject invalid input before the first write")
+end
+for _, invalid in ipairs({ -1, math.huge, 0/0, "1", false }) do
+    baseConfig.costs = { vehiclePurchaseCostScale = invalid }
+    assertRejected("Invalid purchase cost multiplier", configure, { economyProfile = 3 })
+    baseConfig.costs = { vehicleMaintenanceScale = invalid }
+    assertRejected("Invalid upkeep multiplier", configure, { economyProfile = 4 })
+end
+baseConfig.costs = {}
+for _, parameter in ipairs(settings.parameters) do
+    for _, invalid in ipairs({ 0, -1, #parameter.values + 1, 300, 1.5, math.huge, -math.huge, 0/0, "1", true }) do
+        assertRejected("Invalid " .. parameter.key, postRun, {}, {}, { [modId] = { [parameter.key] = invalid } })
     end
 end
+nativeCostRequests = {}
 -- Old slider positions must reset rather than silently changing capacity.
 postRun({}, {}, { [modId] = { wagonCapacity = 37, busCapacity = 300, economyProfile = 2, speedProfile = 3, fastLoading = 2 } })
 assertCapacities({})
@@ -499,42 +620,53 @@ for _, capacity in ipairs({ vehicles.MIN_CAPACITY, vehicles.DEFAULT_CAPACITY, ve
     configure(params)
     assertCapacities(params)
 end
-for _, result in ipairs({ {}, { value = false }, { value = true } }) do
+for index, result in ipairs({ {}, { value = false }, { value = true } }) do
     setterResult = result.value
-    configure({ busCapacity = 75 })
-    assertCapacities({ busCapacity = 75 })
+    local params = { busCapacity = index * 25 }
+    configure(params)
+    assertCapacities(params)
 end
-for _, spec in ipairs(vehicles.catalog) do
-    if spec.capacityKey then
-        local key = assert(capacityParameters[spec.capacityKey]).key
-        for _, index in ipairs({ 0, -1, 62, 300, 1.5, math.huge, -math.huge, 0/0, "50", true }) do
-            local previousWrites = #writes
-            local success, message = pcall(postRun, {}, {}, { [modId] = { [key] = index } })
-            assert(not success and message:find("Invalid " .. key, 1, true))
-            assert(#writes == previousWrites, "Invalid capacity indices must fail before modifying models")
-        end
-    end
-end
-assert(not pcall(postRun, {}, {}, {}))
+assertRejected("Missing mod parameters", postRun, {}, {}, {})
+assertRejected("Missing mod parameters", postRun, {}, {}, { [modId] = false })
 missingKind = "plane"
-assert(not pcall(configure, {}))
+assertRejected("Vehicle model was not loaded", configure, { fastLoading = 2 })
 missingKind = nil
-configure({ busCapacity = 75 })
+local calculateCosts = gameMetadata.addCostMetadata
+gameMetadata.addCostMetadata = function() end
+assertRejected("Could not calculate locomotive costs", configure, {})
+gameMetadata.addCostMetadata = function(_, model)
+    model.metadata.cost.price = 1.5
+    model.metadata.maintenance.runningCosts = 1
+end
+assertRejected("Could not calculate locomotive costs", configure, {})
+for _, case in ipairs({ {}, { value = 0/0 }, { value = math.huge }, { value = "1" } }) do
+    gameMetadata.addCostMetadata = function(_, model)
+        model.metadata.cost.price = 0
+        model.metadata.maintenance.runningCosts = case.value
+    end
+    assertRejected("Could not calculate locomotive costs", configure, {})
+end
+gameMetadata.addCostMetadata = calculateCosts
 rejectedKind, setterResult = "bus", true
 local applied, failure = pcall(configure, { busCapacity = 10 })
 assert(not applied and failure:find("expected 40, read back 300", 1, true))
 assert(storedCapacity("bus") == 75 * vehicles.CAPACITY_SCALE)
 rejectedKind = nil
+mutateBusCapacity = true
+local accepted, mutationError = pcall(configure, { busCapacity = 80 })
+assert(not accepted and mutationError:find("expected 320, read back 316", 1, true),
+    "A setter that changes its argument must not change the expected capacity")
+mutateBusCapacity = false
 configure({})
 rejectedSpeedKind = "locomotive"
 local speedApplied, speedFailure = pcall(configure, { speedProfile = 2 })
 assert(not speedApplied and speedFailure:find("Failed to apply locomotive top speed", 1, true))
 rejectedSpeedKind = nil
 for _, case in ipairs({
-    { value = "277.5" }, { value = false }, {},
+    { value = "277.5" }, { value = false }, {}, { value = 277.500001 },
     { value = 0/0 }, { value = math.huge }, { value = -math.huge },
 }) do
-    configure({})
+    configure({ speedProfile = 2 })
     invalidSpeedWrite = case
     local success, message = pcall(configure, {})
     assert(not success and message:find("Failed to apply locomotive top speed", 1, true),
@@ -552,9 +684,34 @@ for _, case in ipairs({
     assert(not success and message:find("Failed to apply locomotive " .. case.field, 1, true))
     rejectedKind = nil
 end
-local busId = ids[modId .. "::" .. specs.bus.modelPath]
-stored[busId] = { metadata = { transportVehicle = { compartments = {} } } }
-assert(not pcall(configure, {}))
+for _, case in ipairs({
+    { section = "cost", field = "priceScale", label = "price scale" },
+    { section = "maintenance", field = "runningCostScale", label = "upkeep scale" },
+}) do
+    stored[busId].metadata[case.section][case.field] = 2
+    rejectedKind = "bus"
+    local ok, message = pcall(configure, {})
+    assert(not ok and message:find("Failed to apply bus " .. case.label, 1, true))
+    rejectedKind = nil
+    configure({})
+end
+local bus = stored[busId].metadata
+local entry = cargoEntry(stored[busId])
+entry.cargoTypeSet = nil
+assertRejected("Missing bus cargo types", configure, { fastLoading = 2 })
+entry.cargoTypeSet = { cargoClassesIncluded = {}, cargoTypesIncluded = {} }
+assertRejected("Missing bus cargo types", configure, { economyProfile = 2 })
+local configs = bus.transportVehicle.compartments[1].loadConfigs
+configs[1].cargoEntry = nil
+assertRejected("Missing bus cargo entry", configure, { fastLoading = 2 })
+configs[2] = {}
+assertRejected("Unexpected bus compartment layout", configure, { fastLoading = 2 })
+bus.transportVehicle.compartments = {}
+assertRejected("Unexpected bus compartment layout", configure, { fastLoading = 2 })
+bus.landVehicle = nil
+assertRejected("Missing bus movement metadata", configure, { fastLoading = 2 })
+bus.cost = nil
+assertRejected("Incomplete bus transport or cost metadata", configure, { fastLoading = 2 })
 stored[busId] = copy(models.bus)
 assert(#logEntries == 0, "Production startup and capacity updates must be quiet")
 for kind, model in pairs(models) do
@@ -565,14 +722,15 @@ end
 
 modules[modId .. "::/ghost_vehicles/logging_config.tl"] = true
 modules[modId .. "::/ghost_vehicles/logger.tl"] = nil
-postRun = loadPostRunScript()
+postRun = loadScript().postRunFn
 setterResult = nil
 configure({})
 assertCapacities({})
-assert(#logEntries == #vehicles.catalog)
-for _, entry in ipairs(logEntries) do
-    assert(entry.level == "verbose" and entry.message:find("[Ghost Vehicles] Applied ghost ", 1, true) == 1)
-end
-print("Twelve vehicle models, locomotive variants, tram locomotive/wagon roles, native metadata conversions, aircraft response and lift, road/tram braking, ship drag headroom, cargo roles, landing gear, and rail sway opt-outs: OK")
-print("All 61 choices on eight independent capacity sliders, upgrade resets, write verification, failure handling, and shared logging: OK")
-print("Five economy profiles, five speed profiles, both loading modes, native automatic costs, float writes, and invalid options: OK")
+assert(#logEntries == 1 and logEntries[1].level == "verbose")
+assert(logEntries[1].message:find("[Ghost Vehicles] Updated 0 of 12 vehicles.", 1, true) == 1)
+print("12 vehicles passed the model, cargo, physics and icon checks.")
+print("All 61 slider values, 5 economy profiles, 5 speed profiles and both loading modes passed.")
+print("All 25 difficulty multiplier pairs passed for each economy profile.")
+print("Save upgrades, repository updates, invalid inputs and logging passed.")
+
+return settings.parameters, vehicles.catalog

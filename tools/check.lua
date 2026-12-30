@@ -1,5 +1,5 @@
-local gameRoot, modRoot, temporaryRoot = assert(arg[1]), assert(arg[2]), assert(arg[3])
-local compilerPath = temporaryRoot .. "/tl.lua"
+local modRoot, temporaryRoot, modId = assert(arg[1]), assert(arg[2]), assert(arg[3])
+local compilerPath = temporaryRoot .. "/base/tl.lua"
 local file = assert(io.open(compilerPath, "rb"))
 local source = assert(file:read("*a"))
 file:close()
@@ -28,17 +28,14 @@ patchOnce([[   if mod then
 
 log = { error = function() end }
 local teal = assert(load(source, "@" .. compilerPath, "t", _ENV))()
-package.path = table.concat({
-    gameRoot .. "/api/tealdef/?.lua", gameRoot .. "/base/tealdef/?.lua",
-    modRoot .. "/?.lua", package.path,
-}, ";")
-local environment = teal.init_env(false)
-local generated = {}
-for _, path in ipairs({
-    "all_def.tl", "content/ghost_vehicles/logging_config.tl", "content/ghost_vehicles/logger.tl",
-    "content/ghost_vehicles/vehicles.tl", "content/ghost_vehicles/settings.tl", "src/mod.script.tl",
-}) do
-    local result = teal.process(modRoot .. "/" .. path, environment)
+local config = dofile(modRoot .. "/tlconfig.lua")
+package.path = modRoot .. "/?.lua"
+for _, directory in ipairs(config.include_dir) do
+    package.path = package.path .. ";" .. directory .. "/?.lua"
+end
+local environment = teal.init_env(false, config.gen_compat, config.gen_target)
+local function compile(root, path)
+    local result = assert(teal.process(root .. "/" .. path, environment))
     local count = 0
     for _, diagnostics in ipairs({ result.syntax_errors, result.type_errors, result.warnings }) do
         for _, diagnostic in ipairs(diagnostics) do
@@ -48,51 +45,47 @@ for _, path in ipairs({
         end
     end
     assert(count == 0, path .. " failed validation")
-    generated[path] = assert(teal.pretty_print_ast(result.ast, "5.3"))
     print(path .. ": OK")
+    return assert(teal.pretty_print_ast(result.ast, config.gen_target))
 end
 
-local runtimePath = modRoot .. "/content/mod.script.lua"
-local runtimeCode = generated["src/mod.script.tl"] .. "\n"
-if arg[4] == "build" then
-    local output = assert(io.open(runtimePath, "wb"))
-    output:write(runtimeCode)
-    output:close()
-    print("content/mod.script.lua: generated")
+compile(modRoot, config.global_env_def .. ".tl")
+local generated = {}
+for index = 4, #arg do
+    local path = arg[index]
+    generated[path] = compile(modRoot, path)
 end
-local runtime = assert(io.open(runtimePath, "rb"), "Run tools/check.py --build to generate the script resource")
-local shippedCode = runtime:read("*a")
-runtime:close()
-assert(shippedCode == runtimeCode, "content/mod.script.lua is stale; run tools/check.py --build")
 
-local catalogEnvironment = setmetatable({}, { __index = _G })
-local catalogModules = {}
-catalogEnvironment.ug_require = function(path)
-    if path == "apasz_ghost_vehicles::/ghost_vehicles/logger.tl" then return { fail = error } end
-    if catalogModules[path] then return catalogModules[path] end
-    local relative = assert(path:match("^apasz_ghost_vehicles::/(.+)$"))
-    local module = assert(load(generated["content/" .. relative], "@" .. path, "t", catalogEnvironment))()
-    catalogModules[path] = module
-    return module
+local function writeFile(name, contents)
+    local output = assert(io.open(temporaryRoot .. "/" .. name, "wb"))
+    assert(output:write(contents))
+    assert(output:close())
 end
-local vehicles = catalogEnvironment.ug_require("apasz_ghost_vehicles::/ghost_vehicles/vehicles.tl")
-local settings = catalogEnvironment.ug_require("apasz_ghost_vehicles::/ghost_vehicles/settings.tl")
-assert(vehicles.MIN_CAPACITY == 1, "Minimum capacity must remain one")
-assert(vehicles.DEFAULT_CAPACITY >= vehicles.MIN_CAPACITY and vehicles.DEFAULT_CAPACITY <= vehicles.MAX_CAPACITY)
-local parameters = {}
-for _, definition in ipairs(settings.parameters) do
+
+-- Remove the blank lines left by the script's type declarations.
+local runtime = generated["src/mod.script.tl"]:gsub("^(.-)\n\n\n+", "%1\n\n")
+writeFile("mod.script.lua", runtime .. "\n")
+local checkVehicles = assert(loadfile(modRoot .. "/tests/vehicles_check.lua"))
+local definitions, catalog = checkVehicles(modRoot, temporaryRoot, generated, modId, compile)
+
+local parameters, keys = {}, {}
+for _, spec in ipairs(catalog) do
+    keys[#keys + 1] = spec.name
+    keys[#keys + 1] = spec.description
+end
+for _, definition in ipairs(definitions) do
+    keys[#keys + 1] = definition.name
+    keys[#keys + 1] = definition.tooltip
     local labels = {}
-    for _, label in ipairs(definition.values) do labels[#labels + 1] = string.format("%q", label) end
+    for _, label in ipairs(definition.values) do
+        labels[#labels + 1] = string.format("%q", label)
+        if definition.uiType ~= "Slider" then keys[#keys + 1] = label end
+    end
     parameters[#parameters + 1] = string.format(
         '{"key":%q,"name":%q,"tooltip":%q,"uiType":%q,"values":[%s],"defaultIndex":%d}',
         definition.key, definition.name, definition.tooltip, definition.uiType,
         table.concat(labels, ","), definition.defaultIndex
     )
 end
-local parameterFile = assert(io.open(temporaryRoot .. "/mod_params.json", "wb"))
-parameterFile:write("[" .. table.concat(parameters, ",") .. "]\n")
-parameterFile:close()
-
-assert(loadfile(modRoot .. "/tests/vehicles_check.lua"))(
-    modRoot, temporaryRoot, generated
-)
+writeFile("ui_keys.txt", table.concat(keys, "\n"))
+writeFile("mod_params.json", "[" .. table.concat(parameters, ",") .. "]\n")
