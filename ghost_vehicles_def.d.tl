@@ -188,6 +188,11 @@ global record GhostVehicles
         pollution: Emission
     end
 
+    record SwayingWaying
+        swayEnabled: boolean
+        cameraEnabled: boolean
+    end
+
     record Metadata
         availability: ModelMetadata.Availability
         description: ModelMetadata.Description
@@ -201,6 +206,7 @@ global record GhostVehicles
         waterVehicle: WaterVehicle | nil
         airVehicle: AirVehicle | nil
         soundConfig: ModelMetadata.SoundConfig
+        swayingWaying: SwayingWaying | nil
         transportVehicle: TransportVehicle
     end
 

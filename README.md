@@ -82,7 +82,7 @@ After you change the Teal source, run `python3 tools/check.py --build`. This tes
 
 ### Models and assets
 
-- The empty root node has no meshes, seats, cargo models, lights or particles. Rail and tram vehicles use `swaying_waying_none` to disable Swaying Waying.
+- The empty root node has no meshes, seats, cargo models, lights or particles. Rail and tram models disable sway and cameras in `metadata.swayingWaying`. Keep only `"default"` in `filterTags`. The game uses these tags to filter the Modify and Replace lists for the entire train.
 - Road vehicles and trams brake at 5 m/s². Trains retain the standard 2.5 m/s² for use with other vehicles.
 - The ship has a drag area of 0.0001 m². At 999 km/h it needs about 214 kW of its 500 kW.
 - The plane and helicopter use the mass and wing area of the Ju 52 and Bell 47 respectively. Both reach full thrust in one second. Keep the ground contact points for the invisible landing gear.
@@ -91,7 +91,9 @@ After you change the Teal source, run `python3 tools/check.py --build`. This tes
 
 ### Verification
 
-The offline suite uses the installed game’s Teal compiler, model modifiers and cost calculations. It loads 12 ghost vehicles and seven stock vehicles. It checks all 61 slider positions, 150 settings combinations, save upgrades, icons and translations. It tests all 25 pairs of difficulty multipliers for each economy profile. A simulated model repository tests failed writes and rounding.
+The offline suite uses the installed game’s Teal compiler, model modifiers, vehicle filters and cost calculations. It loads 12 ghost vehicles and nine stock vehicles. It checks depot and replacement lists for mixed trains, multiple selections and trams.
+
+The suite also checks all 61 slider positions, 150 settings combinations, save upgrades, icons and translations. It tests all 25 pairs of difficulty multipliers for each economy profile. A simulated model repository tests failed writes and rounding.
 
 Keep `_metadata/description.html` in staging for the in-game and mod.io descriptions. Standalone validation can flag the HTML extension. To check the runtime packages, run these commands from the game directory.
 

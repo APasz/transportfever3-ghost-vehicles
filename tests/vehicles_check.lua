@@ -122,25 +122,30 @@ local expectedModes = {
     plane = "SMALL_AIRCRAFT", helicopter = "HELICOPTER",
 }
 local aircraftReferences = {}
-local function referenceMetadata(kind)
+local function referenceModel(kind)
     local referenceEnvironment = { _ = environment._ }
     assert(loadfile(temporaryRoot .. "/" .. kind .. "_reference.mdl", "t", referenceEnvironment))()
     local model = game.applyModifiers("loadModel", "::/vehicle/" .. kind .. "_reference.mdl", referenceEnvironment.data())
     assert(model.metadata.cost.price > 0 and model.metadata.emissions.noise.score > 0,
         "The mod must preserve the game's costs and emissions for " .. kind)
-    return model.metadata
+    return model
 end
 for _, kind in ipairs({ "plane", "helicopter" }) do
-    aircraftReferences[kind] = referenceMetadata(kind).airVehicle
+    aircraftReferences[kind] = referenceModel(kind).metadata.airVehicle
 end
 local aircraftPerformanceReferences = {
-    plane = referenceMetadata("plane_performance").airVehicle,
-    helicopter = referenceMetadata("helicopter_performance").airVehicle,
+    plane = referenceModel("plane_performance").metadata.airVehicle,
+    helicopter = referenceModel("helicopter_performance").metadata.airVehicle,
 }
-local landReference = referenceMetadata("tram").landVehicle
-assert(shipThrustMargin(referenceMetadata("ship").waterVehicle) >= 1,
+local railReferences = {
+    tram = referenceModel("tram"),
+    locomotive = referenceModel("locomotive"),
+    flatbed = referenceModel("flatbed"),
+}
+local landReference = railReferences.tram.metadata.landVehicle
+assert(shipThrustMargin(referenceModel("ship").metadata.waterVehicle) >= 1,
     "The shipped hovercraft must pass the native ship power comparison")
-assert(vehicles.NORMAL_LOAD_SPEED == referenceMetadata("waggon").transportVehicle.loadSpeed)
+assert(vehicles.NORMAL_LOAD_SPEED == referenceModel("waggon").metadata.transportVehicle.loadSpeed)
 local function assertZeroEmissions(metadata)
     for _, category in ipairs({ "noise", "pollution" }) do
         local emission = assert(metadata.emissions[category])
@@ -188,11 +193,15 @@ for id, spec in ipairs(vehicles.catalog) do
     assert(physical.weightEmpty > 0 and physical.topSpeed == 277.5)
     assert(physical.weightMaxPayload == 0)
     assertZeroEmissions(metadata)
-    local tags = {}
-    for _, tag in ipairs(metadata.transportVehicle.filterTags) do tags[tag] = true end
-    assert(tags.default)
+    local tags = metadata.transportVehicle.filterTags
+    assert(#tags == 1 and tags[1] == "default", spec.kind .. " must not restrict replacement options")
     local isRail = spec.carrier == "RAIL" or spec.carrier == "TRAM"
-    assert((tags.swaying_waying_none == true) == isRail, "Only rail vehicles need the sway opt-out")
+    local sway = metadata.swayingWaying
+    if isRail then
+        assert(sway.swayEnabled == false and sway.cameraEnabled == false, spec.kind .. " must opt out of sway and cameras")
+    else
+        assert(sway == nil, spec.kind .. " has no rail settings")
+    end
     assert(metadata.transportVehicle.reversible == isRail)
     assert(metadata.transportVehicle.comfortFactor == 1.0, "Ghost vehicles must retain maximum comfort")
     assert((metadata.railVehicle ~= nil) == isRail)
@@ -265,6 +274,7 @@ for id, spec in ipairs(vehicles.catalog) do
     ids[modId .. "::" .. spec.modelPath], stored[id] = id, copy(model)
 end
 assert(#vehicles.catalog == 12)
+assert(loadfile(modRoot .. "/tests/vehicle_filters_check.lua"))(temporaryRoot, compile, models, railReferences)
 assert(vehicles.MIN_CAPACITY == 1 and vehicles.DEFAULT_CAPACITY == 50 and vehicles.MAX_CAPACITY == 300)
 assert(vehicles.CAPACITY_SCALE == 4)
 local independentTrain = vehicles.make("locomotive").metadata.transportVehicle

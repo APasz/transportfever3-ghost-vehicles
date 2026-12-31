@@ -163,6 +163,7 @@ def extract_references(game_root: Path, destination: Path) -> None:
             "vehicle_stats_data.lua",
         ),
         "scripts": ("mathutil.lua", "stringutil.lua", "mat4.tl", "vec3.tl", "vec4.tl"),
+        "gui": ("line_vehicle_mgmt/vehicle_store_util.tl",),
     }
     for folder, names in modules.items():
         with ZipFile(content / f"{folder}.zip") as archive:
@@ -174,6 +175,8 @@ def extract_references(game_root: Path, destination: Path) -> None:
         ("helicopter", "helicopter", "bell_47"),
         ("helicopter_performance", "helicopter", "bell_206_l_long_ranger"),
         ("tram", "tram", "caf_urbos3"),
+        ("locomotive", "train", "br_246_traxx"),
+        ("flatbed", "waggon", "flatbed_5_rnoos644"),
         ("ship", "ship", "oita_hovercraft"),
         ("waggon", "waggon", "liquid_3_uglx"),
     ):

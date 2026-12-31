@@ -245,7 +245,7 @@ local function make(kind: GhostVehicles.VehicleKind): GhostVehicles.ModelFile
         },
     }
     if isRail then
-        table.insert(metadata.transportVehicle.filterTags, "swaying_waying_none")
+        metadata.swayingWaying = { swayEnabled = false, cameraEnabled = false }
         metadata.railVehicle = { config = vehicleConfig() }
     elseif spec.carrier == "ROAD" then
         metadata.roadVehicle = { config = vehicleConfig() }
